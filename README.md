@@ -2,7 +2,7 @@
 
 Scheda Home Assistant per creare una mappa interattiva a partire da immagini. Il progetto parte vuoto. Puoi caricare piantine, arredi e icone, creare aree interattive e disegnare strisce LED.
 
-![Editor con una piantina dimostrativa](docs/anteprima.png)
+![Demo animata: aggiunta di una piantina, movimento e rotazione degli arredi, disegno LED ed esportazione](https://raw.githubusercontent.com/fabiogfabio/casa-viva-portabile/main/docs/anteprima.gif)
 
 ## Home Assistant
 
