@@ -25,7 +25,7 @@ function validate(project) {
       return {id:value.id,name:value.name,...parse(value)};
     });
   };
-  return {type:project.type,version:project.version,plans:cleanEntries(project.plans,plan => {
+  return {type:project.type,version:project.version,layout:casaVivaWorkspace.layout(project.layout),plans:cleanEntries(project.plans,plan => {
     if (!hasImage(plan.image)) throw Error('Immagine della piantina non valida.');
     const point = value => {
       if (!Array.isArray(value) || value.length!==2 || value.some(n=>!inRange(n,0,100))) {
@@ -42,7 +42,7 @@ function validate(project) {
       }))};
     });
     const background = casaVivaBackgrounds.normalize(plan.background);
-    return {image:plan.image,strips,...(background ? {background} : {}),items:cleanEntries(plan.items,item => {
+    return {image:plan.image,strips,...casaVivaWorkspace.plan(plan),...(background ? {background} : {}),items:cleanEntries(plan.items,item => {
       const {x,y,width,angle,image} = item;
       if (!inRange(x,0,100) || !inRange(y,0,100) || !inRange(width,1,100) || !inRange(angle,0,360)) {
         throw Error('Posizione o dimensione di un elemento non valida.');
@@ -52,7 +52,8 @@ function validate(project) {
             !shapes.has(item.shape) || (image != null && !hasImage(image))) {
           throw Error('Configurazione di un’entità non valida.');
         }
-        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape};
+        const tap=['toggle','more-info'].includes(item.tap)?item.tap:undefined;
+        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape,...(tap?{tap}:{})};
       }
       if (!hasImage(image)) throw Error('Immagine di un arredo non valida.');
       return {x,y,width,angle,image};
@@ -61,18 +62,64 @@ function validate(project) {
 }
 
 const styles = String.raw`
-  ha-card {overflow:hidden; display:block}
+  :host {display:block;min-width:0}
+  ha-card {overflow:hidden; display:block; min-width:0}
+  :host([data-panel]) ha-card {width:100%;border:0;border-radius:0;min-height:calc(100dvh - 112px)}
+  :host([data-panel]) casa-viva-portabile-editor {--casa-viva-editor-height:max(380px,calc(100dvh - 170px))}
+  .workspace {display:grid;grid-template-columns:0 minmax(0,1fr) 0;grid-template-areas:"top top top" "left center right" "bottom bottom bottom";
+    align-items:start;gap:12px;padding:0 clamp(8px,2vw,24px) 20px;box-sizing:border-box}
+  .workspace.has-left {grid-template-columns:minmax(160px,24%) minmax(0,1fr) 0}
+  .workspace.has-right {grid-template-columns:0 minmax(0,1fr) minmax(160px,24%)}
+  .workspace.has-left.has-right {grid-template-columns:minmax(150px,21%) minmax(0,1fr) minmax(150px,21%)}
+  .region {min-width:0;display:grid;gap:10px;align-content:start}
+  .region.top {grid-area:top}.region.left {grid-area:left}.region.center {grid-area:center}
+  .region.right {grid-area:right}.region.bottom {grid-area:bottom}
+  @media(min-width:761px) {
+    :host([data-panel]) .region:is(.left,.right) {max-height:var(--workspace-side-height,70dvh);overflow-y:auto}
+  }
+  .region:is(.top,.bottom) {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+  .region:not(:has(> :not([hidden]))) {display:none}
+  .module {padding:10px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#202124);
+    border:1px solid var(--divider-color,#d7e0d9);border-radius:11px;min-width:0}
+  .module[hidden] {display:none}
+  .module h2 {font:600 14px/1.3 system-ui,sans-serif;margin:0 0 7px}
+  .module-content {display:grid;gap:5px}
+  .region:is(.top,.bottom) .module-content,.rooms .module-content {display:flex;flex-wrap:wrap}
+  .module button {border:1px solid var(--divider-color,#cdd6d0);border-radius:7px;background:transparent;
+    color:inherit;padding:5px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:34px;
+    text-align:left;overflow-wrap:anywhere;cursor:pointer}
+  .module button strong {color:var(--secondary-text-color,currentColor);text-align:right}
+  .module button.on,.module button[aria-pressed=true] {border-color:var(--primary-color,#297b58);color:var(--primary-color,#297b58)}
+  .thermostat {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px;text-align:center}
+  .thermostat button:first-child {grid-column:1/-1}
+  .room-outline {position:absolute;box-sizing:border-box;border:2px solid #ffc96e;background:#ffc96e18;pointer-events:none;z-index:5}
+  .room-light {position:absolute;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,var(--room-light),transparent 74%)}
+  .outside-room {opacity:.25}
+  .map-frame[data-period=night] > .map > img {filter:brightness(.78)}
+  .map-frame[data-period=night] .map-lamp.on {filter:drop-shadow(0 0 7px #ffc578)}
+  :host(:not([data-panel])) .workspace {gap:6px;padding-inline:8px;grid-template-columns:minmax(0,1fr)!important;
+    grid-template-areas:"top" "center" "left" "right" "bottom"}
+  @media(max-width:760px) {
+    .workspace {gap:8px;grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"top" "center" "left" "right" "bottom"}
+    .region:is(.left,.right,.bottom) {grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+    .region.top .module-content {flex-wrap:nowrap;overflow-x:auto}
+    .region.top .module-content > * {flex:none}
+  }
   .map-frame {display:grid; justify-items:center; min-width:0}
+  .map-frame[data-zoomed] {display:block;overflow:auto;max-height:var(--map-available-height,65dvh)}
+  .map-frame[data-zoomed] .map {width:calc(100% * var(--map-zoom,1))}
   .map-frame[data-plan-background] {padding:clamp(6px,1.5vw,16px)}
   .map {width:min(100%,calc(var(--map-available-height,max(140px,100dvh - 10rem)) * var(--plan-ratio,1)))}
   header {padding:10px 12px; display:flex; flex-wrap:wrap; gap:8px}
+  ha-card[data-plan-background] > header {background:var(--card-background-color,#fff);color:var(--primary-text-color,#202124);border-bottom:1px solid var(--divider-color,#d7e0d9);margin-bottom:10px}
+  header h1 {margin:0 auto 0 0;align-self:center;font:650 clamp(16px,2.4vw,25px)/1.15 system-ui,sans-serif}
   header[hidden] {display:none}
   header button {font:inherit; color:inherit; padding:6px 12px; border:1px solid var(--divider-color,#aaa);
     border-radius:8px; background:transparent; cursor:pointer}
   header button[aria-pressed=true] {border-color:var(--primary-color); color:var(--primary-color)}
   header .edit {margin-inline-start:auto}
   p {padding:12px 16px}
-  .led-map {position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+  .led-map {position:absolute; inset:0; width:100%; height:100%; pointer-events:none;z-index:3}
   .led-map path {fill:none; stroke-linecap:round; vector-effect:non-scaling-stroke}
   .led-rail {stroke:#d9ceaa; stroke-width:2; stroke-dasharray:1 5}
   .led-strip.on .led-rail {stroke:var(--led-color,#ffe3a3); stroke-width:3; filter:drop-shadow(0 0 3px var(--led-color,#ffe3a3))}
@@ -81,7 +128,7 @@ const styles = String.raw`
   .map {position:relative; isolation:isolate; overflow:hidden}
   img {display:block; width:100%; height:auto}
   .object {position:absolute; transform:translate(-50%,-50%) rotate(var(--angle)); padding:0;
-    border:0; background:none; color:inherit}
+    border:0; background:none; color:inherit;z-index:2}
   button.object {cursor:pointer; display:grid; place-items:center; aspect-ratio:1}
   button.object[aria-disabled=true] {cursor:default}
   button.object img {height:100%; object-fit:contain; pointer-events:none}
@@ -113,6 +160,10 @@ class PortableMap extends HTMLElement {
   #editor;
   #saving = false;
   #mapFrame;
+  #workspace;
+  #toolbar;
+  #panelButton;
+  #zoom=1;
   #toolbarObserver = new ResizeObserver(()=>this.fitMap());
 
   static getConfigElement() { return document.createElement(editorTag); }
@@ -121,7 +172,8 @@ class PortableMap extends HTMLElement {
   setConfig(config) {
     if (this.#editor) return;
     this.config = config;
-    this.plans = config.project ? validate(config.project).plans : [];
+    this.project = config.project ? validate(config.project) : null;
+    this.plans = this.project?.plans || [];
     if (!this.plans.some(plan => plan.id === this.selected)) this.selected = this.plans[0]?.id;
     this.render();
   }
@@ -129,15 +181,24 @@ class PortableMap extends HTMLElement {
   set hass(value) {
     this.homeAssistant = value;
     if (this.#editButton) this.#editButton.hidden = !value?.user?.is_admin;
+    if (this.#panelButton) this.#panelButton.hidden = !value?.user?.is_admin || this.hasAttribute('data-panel');
     if (this.#editor) this.#editor.hass = value;
     this.updateEntities();
+    this.#workspace?.update();
   }
 
   getCardSize() { return 7; }
+  getGridOptions() { return {columns:'full',rows:'auto'}; }
+  get markers() { return this.#nodes; }
 
   connectedCallback() {
+    let node=this;
+    while (node && node.localName!=='hui-panel-view') node=node.parentElement||node.getRootNode()?.host;
+    this.toggleAttribute('data-panel',Boolean(node));
+    if (this.#panelButton) this.#panelButton.hidden = Boolean(node) || !this.homeAssistant?.user?.is_admin;
     window.addEventListener('resize',this.fitMap);
-    if (this.#mapFrame) this.#toolbarObserver.observe(this.#mapFrame.previousElementSibling);
+    if (this.#toolbar) this.#toolbarObserver.observe(this.#toolbar);
+    if (this.#workspace) this.#toolbarObserver.observe(this.#workspace.regions.top);
     this.fitMap();
   }
 
@@ -150,11 +211,12 @@ class PortableMap extends HTMLElement {
     const frame = this.#mapFrame;
     if (!frame?.isConnected) return;
     const viewportHeight = window.innerHeight;
-    const top = Math.min(Math.max(0,frame.getBoundingClientRect().top),viewportHeight*.42);
+    const top = Math.min(Math.max(0,frame.getBoundingClientRect().top),viewportHeight*(this.hasAttribute('data-panel') ? .70 : .42));
     const style = getComputedStyle(frame);
     const padding = parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
     const available = Math.max(140,viewportHeight-top-padding-16);
     frame.style.setProperty('--map-available-height',available+'px');
+    this.#workspace?.body.style.setProperty('--workspace-side-height',available+'px');
   };
 
   render() {
@@ -165,8 +227,10 @@ class PortableMap extends HTMLElement {
     const card = document.createElement('ha-card');
     this.#toolbarObserver.disconnect();
     this.#mapFrame = undefined;
+    this.#workspace = undefined;
     this.#root.replaceChildren(style,card);
     const header = document.createElement('header');
+    this.#toolbar=header;
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.className = 'edit';
@@ -174,25 +238,50 @@ class PortableMap extends HTMLElement {
     edit.hidden = !this.homeAssistant?.user?.is_admin;
     edit.onclick = () => this.openEditor(card,header);
     this.#editButton = edit;
+    const panel=document.createElement('button');
+    panel.type='button';
+    panel.textContent='Crea pagina intera';
+    panel.hidden=this.hasAttribute('data-panel')||!this.homeAssistant?.user?.is_admin;
+    panel.onclick=()=>this.createPanel(panel);
+    this.#panelButton=panel;
     if (!plan) {
       const hint = document.createElement('p');
       hint.textContent = 'Aggiungi una piantina o apri un progetto JSON.';
-      header.append(edit);
+      header.append(edit,panel);
       card.append(header,hint);
       return;
+    }
+    if (this.plans.length===1) {
+      const title=document.createElement('h1');
+      title.textContent=plan.name;
+      header.append(title);
     }
     for (const candidate of this.plans.length > 1 ? this.plans : []) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = candidate.name;
       button.setAttribute('aria-pressed',String(candidate===plan));
-      button.onclick = () => {this.selected=candidate.id;this.render();};
+      button.onclick = () => {this.selected=candidate.id;this.#zoom=1;this.render();};
       header.append(button);
     }
-    header.append(edit);
+    for (const [label,step,description] of [['−',-.25,'Riduci piantina'],['+',.25,'Ingrandisci piantina']]) {
+      const zoom=document.createElement('button');
+      zoom.type='button';
+      zoom.textContent=label;
+      zoom.setAttribute('aria-label',description);
+      zoom.onclick=()=>{
+        this.#zoom=Math.max(1,Math.min(3,this.#zoom+step));
+        frame.toggleAttribute('data-zoomed',this.#zoom>1);
+        frame.style.setProperty('--map-zoom',this.#zoom);
+      };
+      header.append(zoom);
+    }
+    header.append(edit,panel);
     const frame = document.createElement('div');
     frame.className = 'map-frame';
-    casaVivaBackgrounds.apply(frame,plan.background);
+    casaVivaBackgrounds.apply(card,plan.background);
+    frame.toggleAttribute('data-zoomed',this.#zoom>1);
+    frame.style.setProperty('--map-zoom',this.#zoom);
     const map = document.createElement('div');
     map.className = 'map';
     const floor = artwork(plan.image,plan.name);
@@ -223,6 +312,7 @@ class PortableMap extends HTMLElement {
           node.append(label);
         }
         node.onclick = () => this.activate(item);
+        node.oncontextmenu = event => {event.preventDefault();this.moreInfo(item.entity);};
         this.#nodes.push({node,icon,item,label});
       }
       map.append(node);
@@ -257,9 +347,12 @@ class PortableMap extends HTMLElement {
       map.append(layer);
     }
     frame.append(map);
-    card.append(header,frame);
+    this.#workspace=new PortableWorkspace(this,plan,this.project.layout);
+    this.#workspace.mount(frame,map);
+    card.append(header,this.#workspace.body);
     this.#mapFrame = frame;
     this.#toolbarObserver.observe(header);
+    this.#toolbarObserver.observe(this.#workspace.regions.top);
     this.fitMap();
     this.updateEntities();
   }
@@ -325,6 +418,7 @@ class PortableMap extends HTMLElement {
       }
     });
     this.#editor = editor;
+    this.#workspace = undefined;
     this.#mapFrame = undefined;
     this.#toolbarObserver.disconnect();
     header.replaceChildren(cancel);
@@ -332,9 +426,39 @@ class PortableMap extends HTMLElement {
     cancel.focus();
   }
 
+  dashboardRoute() {
+    const [dashboard='lovelace',viewPath] = location.pathname.split('/').filter(Boolean);
+    return {dashboard,viewPath,url_path:dashboard==='lovelace'?null:dashboard};
+  }
+
+  async createPanel(button) {
+    const {dashboard,viewPath,url_path}=this.dashboardRoute();
+    button.disabled=true;
+    try {
+      const hass=this.homeAssistant;
+      const config=await hass.callWS({type:'lovelace/config',url_path,force:true});
+      const list=config.views??=[];
+      const current=list.find(view=>view.path===viewPath)??(viewPath&&/^\d+$/.test(viewPath)?list[Number(viewPath)]:null);
+      let next;
+      if (current?.cards?.length===1 && current.cards[0].type==='custom:'+cardTag && !current.sections?.length) {
+        current.type='panel';
+        next=current.path||viewPath||'0';
+      } else {
+        next='casa-viva';
+        let suffix=2;
+        while (list.some(view=>view.path===next)) next='casa-viva-'+suffix++;
+        list.push({type:'panel',title:'Casa Viva',path:next,icon:'mdi:floor-plan',cards:[this.config]});
+      }
+      await hass.callWS({type:'lovelace/config/save',url_path,config});
+      location.assign('/'+dashboard+'/'+next);
+    } catch {
+      this.notice('Non riesco ad aprire una pagina intera. Controlla che la dashboard sia modificabile.');
+      button.disabled=false;
+    }
+  }
+
   async saveProject(project) {
-    const [dashboard,viewPath] = location.pathname.split('/').filter(Boolean);
-    const url_path = dashboard === 'lovelace' ? null : dashboard;
+    const {viewPath,url_path}=this.dashboardRoute();
     const hass = this.homeAssistant;
     const config = await hass.callWS({type:'lovelace/config',url_path,force:true});
     const expected = this.config.project ? JSON.stringify(validate(this.config.project)) : undefined;
@@ -370,19 +494,28 @@ class PortableMap extends HTMLElement {
   async activate(item) {
     const state = this.homeAssistant?.states?.[item.entity];
     if (!state || ['unknown','unavailable'].includes(state.state)) return;
-    if (canToggle(item.entity)) {
+    if (item.tap!=='more-info' && (canToggle(item.entity)||item.tap==='toggle'&&/^(automation|input_boolean)\./.test(item.entity))) {
       try {
         await this.homeAssistant.callService(item.entity.split('.')[0],'toggle',{entity_id:item.entity});
       } catch {
-        this.dispatchEvent(new CustomEvent('hass-notification',{
-          bubbles:true,composed:true,detail:{message:'Comando non riuscito per '+item.entity}
-        }));
+        this.notice('Comando non riuscito per '+item.entity);
       }
     } else {
-      this.dispatchEvent(new CustomEvent('hass-more-info',{
-        bubbles:true,composed:true,detail:{entityId:item.entity}
-      }));
+      this.moreInfo(item.entity);
     }
+  }
+  notice(message) {
+    this.dispatchEvent(new CustomEvent('hass-notification',{bubbles:true,composed:true,detail:{message}}));
+  }
+  moreInfo(entityId) {
+    this.dispatchEvent(new CustomEvent('hass-more-info',{bubbles:true,composed:true,detail:{entityId}}));
+  }
+  async temperature(entity,offset) {
+    const {temperature,min_temp,max_temp,target_temp_step}=this.homeAssistant.states[entity]?.attributes || {};
+    if (!Number.isFinite(temperature)) return;
+    const next=Math.max(min_temp??-Infinity,Math.min(max_temp??Infinity,temperature+offset*(target_temp_step||1)));
+    try { await this.homeAssistant.callService('climate','set_temperature',{entity_id:entity,temperature:next}); }
+    catch { this.notice('Impossibile impostare la temperatura'); }
   }
 }
 
@@ -418,7 +551,7 @@ class PortableConfig extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     this.#frame.title = 'Editor piantine';
     this.#frame.setAttribute('sandbox','allow-scripts allow-downloads');
-    this.#frame.style.cssText = 'display:block;width:100%;height:min(75vh,840px);min-height:420px;border:0;border-radius:8px';
+    this.#frame.style.cssText = 'display:block;width:100%;height:var(--casa-viva-editor-height,min(75vh,840px));min-height:380px;border:0;border-radius:8px';
     this.notice = document.createElement('p');
     this.notice.setAttribute('role','status');
     root.append(this.notice,this.#frame);

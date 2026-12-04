@@ -13,9 +13,13 @@ Scheda Home Assistant per creare una mappa interattiva a partire da immagini. Il
 3. Salva la scheda nella dashboard, poi premi **Modifica pianta** direttamente sulla mappa. Carica una nuova piantina oppure apri il JSON esportato dall’editor.
 4. Trascina gli elementi sulla piantina e premi **Salva pianta**. L’editor diretto richiede un account amministratore e una dashboard modificabile dall’interfaccia di Home Assistant.
 
-La piantina si adatta alla larghezza della scheda e all’altezza dello schermo, mantenendo le proporzioni. Puoi usarla nella stessa dashboard da PC, tablet e telefono.
+Premi **Crea pagina intera** sulla scheda con un account amministratore. Casa Viva usa una vista **Pannello** di Home Assistant. Se la scheda è l’unica della vista, occupa quella stessa pagina. Se la vista contiene altre schede, viene creata una nuova pagina Casa Viva con la piantina. La mappa si adatta allo spazio disponibile e mantiene le proporzioni.
 
-Per dedicare stabilmente una vista alla piantina, crea una vista di tipo **Pannello** e aggiungi **Casa Viva Portabile** come unica scheda.
+## Layout, stanze e comandi
+
+- In **Modifica pianta → Layout della pagina** scegli i pannelli a destra, a sinistra, sopra o sotto. Con **Personalizzato** puoi assegnare una posizione a ogni pannello, cambiarne l’ordine o nasconderlo.
+- In **Stanze** disegna un rettangolo con due tocchi oppure traccia un contorno libero. Selezionando la stanza sulla plancia puoi evidenziarla e filtrare i dispositivi collocati nell’area.
+- In **Entità della piantina** collega temperatura, umidità, termostato, consumo e persone. Le luci e i dispositivi si ricavano dai punti già associati alle entità. I dettagli dei dispositivi aprono i controlli di Home Assistant.
 
 Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Puoi riposizionare la copia indipendentemente.
 

@@ -40,6 +40,15 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 #led-map path{fill:none;stroke:#e3a459;stroke-width:4;stroke-linecap:round;vector-effect:non-scaling-stroke}
 #led-map path.draft{stroke:#b75c22;stroke-dasharray:3 3}
 #stage[data-drawing] .sprite{pointer-events:none}
+#stage[data-room-drawing]{cursor:crosshair}
+#stage[data-room-drawing] .sprite{pointer-events:none}
+.room-rectangle{position:absolute;box-sizing:border-box;border:2px solid #ca6726;background:#ffc96e22;pointer-events:none;z-index:3}
+.room-rectangle span{position:absolute;top:3px;left:4px;padding:5px;font:600 11px/1 system-ui;background:#fff3dc;color:#392517}
+.room-draft{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.room-draft polyline{fill:none;stroke:#c66220;stroke-width:3;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.room-draft circle{fill:#fff4d8;stroke:#b45517;stroke-width:2;vector-effect:non-scaling-stroke}
+.layout-module{display:grid;grid-template-columns:1fr minmax(0,1fr) auto auto;gap:4px;align-items:end}
+.layout-module button{padding:5px;min-width:24px}
 #led-list{display:grid}
 #floor{width:100%;height:auto;pointer-events:none;user-select:none;display:block}
 .sprite{position:absolute;display:block;touch-action:none;transform:translate(-50%,-50%) rotate(var(--angle));padding:0;background:none;border:0;border-radius:2px;box-shadow:none;line-height:0;cursor:grab}
@@ -110,6 +119,9 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
             <option value="circle">Area tonda invisibile</option>
             <option value="rectangle">Area rettangolare invisibile</option>
           </select></label>
+          <label>Tocco<select id="entity-action">
+            <option value="auto">Automatico</option><option value="more-info">Apri dettagli</option><option value="toggle">Accendi o spegni</option>
+          </select></label>
           <button id="choose-icon">Scegli immagine</button>
           <button id="clear-icon" hidden>Ripristina icona originale</button>
           <input id="icon-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
@@ -123,6 +135,34 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
         <button id="clone-item" hidden>Clona arredo</button>
         <button id="remove-item">Elimina arredo</button>
       </div>
+    </section>
+    <section class="controls">
+      <details>
+        <summary>Layout della pagina</summary>
+        <label>Disposizione<select id="workspace-preset">
+          <option value="right">Menu a destra</option><option value="left">Menu a sinistra</option>
+          <option value="top">Pannelli sopra</option><option value="bottom">Pannelli sotto</option>
+          <option value="custom">Personalizzato</option>
+        </select></label>
+        <div id="workspace-modules" hidden></div>
+      </details>
+      <details id="workspace-entities" hidden>
+        <summary>Entità della piantina</summary>
+        <label>Temperatura<input data-link="temperature" list="ha-entities" placeholder="sensor.temperatura"></label>
+        <label>Umidità<input data-link="humidity" list="ha-entities" placeholder="sensor.umidita"></label>
+        <label>Termostato<input data-link="thermostat" list="ha-entities" placeholder="climate.sala"></label>
+        <label>Energia<input data-link="energy" list="ha-entities" placeholder="sensor.consumo"></label>
+        <label>Presenze, separate da virgola<input data-link="people" placeholder="person.alex, person.marta"></label>
+      </details>
+      <details id="workspace-rooms" hidden>
+        <summary>Stanze</summary>
+        <label>Nome stanza<input id="room-name" maxlength="80"></label>
+        <label>Forma<select id="room-shape"><option value="rectangle">Rettangolo</option><option value="polygon">Contorno libero</option></select></label>
+        <button id="room-add" type="button">Disegna stanza</button>
+        <button id="room-finish" type="button" hidden>Chiudi contorno</button>
+        <button id="room-cancel" type="button" hidden>Annulla disegno</button>
+        <div id="workspace-room-list"></div>
+      </details>
     </section>
     <section class="controls" id="led-editor" hidden>
       <h2>Strisce LED</h2>
@@ -147,6 +187,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 <script src="assets/furniture-catalog.js"></script>
 <script src="assets/background-textures.js"></script>
 <script src="assets/plan-backgrounds.js"></script>
+<script src="assets/workspace-settings.js"></script>
 <script>
 'use strict';
 
@@ -177,12 +218,138 @@ floor.addEventListener('load',()=>{
   if (floor.naturalHeight) stage.style.setProperty('--editor-plan-ratio',floor.naturalWidth/floor.naturalHeight);
 });
 let project = newProject();
-let planId, selectedId, drag, database, saveTimer, drawing;
+let planId, selectedId, drag, database, saveTimer, drawing, roomDrawing;
 
 const activePlan = () => project.plans.find(plan => plan.id === planId);
 const selectedItem = () => activePlan()?.items.find(item => item.id === selectedId);
 const nameFrom = file => file.name.replace(/\.[^.]+$/, '').slice(0,80) || 'Senza nome';
 const catalog = globalThis.casaVivaFurniture || [];
+
+function showWorkspace(plan) {
+  const {preset,modules}=casaVivaWorkspace.layout(project.layout);
+  $('workspace-preset').value=preset;
+  const list=$('workspace-modules');
+  list.hidden=preset!=='custom';
+  if (!list.hidden) list.replaceChildren(...modules.map((item,index)=>{
+    const row=document.createElement('label');
+    row.className='layout-module';
+    const title=document.createElement('span');title.textContent=casaVivaWorkspace.titles[item.id];
+    const zone=document.createElement('select');
+    zone.setAttribute('aria-label','Posizione '+title.textContent);
+    zone.replaceChildren(...Object.entries(casaVivaWorkspace.sides).map(([value,name])=>new Option(name,value)));
+    zone.value=item.zone;
+    zone.onchange=()=>{item.zone=zone.value;project.layout={preset,modules};showWorkspace(plan);changed();};
+    const move=step=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=step<0?'↑':'↓';
+      button.setAttribute('aria-label',(step<0?'Sposta prima ': 'Sposta dopo ')+title.textContent);
+      button.disabled=!modules[index+step];
+      button.onclick=()=>{
+        [modules[index],modules[index+step]]=[modules[index+step],modules[index]];
+        project.layout={preset,modules};showWorkspace(plan);changed();
+      };
+      return button;
+    };
+    row.append(title,zone,move(-1),move(1));
+    return row;
+  }));
+  $('workspace-entities').hidden=!plan;
+  $('workspace-rooms').hidden=!plan;
+  if (!plan) return;
+  const {entityLinks}=casaVivaWorkspace.plan(plan);
+  for (const input of document.querySelectorAll('[data-link]')) {
+    const value=entityLinks[input.dataset.link];
+    input.value=Array.isArray(value)?value.join(', '):value||'';
+  }
+}
+
+$('workspace-preset').onchange=event=>{
+  const old=casaVivaWorkspace.layout(project.layout);
+  project.layout=casaVivaWorkspace.layout({preset:event.target.value,modules:old.modules});
+  showWorkspace(activePlan());
+  changed();
+};
+
+for (const input of document.querySelectorAll('[data-link]')) input.onchange=()=>{
+  const plan=activePlan();
+  if (!plan) return;
+  const {entityLinks}=casaVivaWorkspace.plan(plan);
+  entityLinks[input.dataset.link]=input.dataset.link==='people'?input.value.split(',').map(value=>value.trim()):input.value.trim();
+  plan.entityLinks=casaVivaWorkspace.plan({entityLinks}).entityLinks;
+  showWorkspace(plan);
+  changed();
+};
+
+function showRooms() {
+  const plan=activePlan();
+  if (roomDrawing?.plan!==plan) roomDrawing=null;
+  stage.toggleAttribute('data-room-drawing',Boolean(roomDrawing));
+  $('room-cancel').hidden=!roomDrawing;
+  $('room-finish').hidden=!roomDrawing?.points;
+  $('room-finish').disabled=(roomDrawing?.points?.length||0)<3;
+  $('room-add').disabled=Boolean(roomDrawing);
+  for (const el of stage.querySelectorAll('.room-rectangle,.room-draft')) el.remove();
+  const points=roomDrawing?.points || (roomDrawing?.start?[roomDrawing.start]:[]);
+  if (points.length) {
+    const preview=document.createElementNS(svg,'svg');
+    preview.setAttribute('class','room-draft');preview.setAttribute('viewBox','0 0 1000 1000');
+    preview.setAttribute('preserveAspectRatio','none');
+    const line=document.createElementNS(svg,'polyline');line.setAttribute('points',points.map(v=>v.map(n=>n*10).join(',')).join(' '));
+    preview.append(line);
+    for (const [x,y] of points) {
+      const point=document.createElementNS(svg,'circle');
+      point.setAttribute('cx',x*10);point.setAttribute('cy',y*10);point.setAttribute('r',7);
+      preview.append(point);
+    }
+    stage.append(preview);
+  }
+  const rooms=casaVivaWorkspace.plan(plan).rooms;
+  $('workspace-room-list').replaceChildren(...rooms.map(room=>{
+    const outline=document.createElement('div');outline.className='room-rectangle';
+    const label=document.createElement('span');label.textContent=room.name;outline.append(label);
+    casaVivaWorkspace.outline(outline,room);
+    stage.append(outline);
+    const remove=document.createElement('button');remove.type='button';remove.textContent='Rimuovi '+room.name;
+    remove.onclick=()=>{plan.rooms=rooms.filter(value=>value.id!==room.id);showRooms();changed();};
+    return remove;
+  }));
+}
+
+$('room-add').onclick=()=>{
+  const plan=activePlan(), name=$('room-name').value.trim();
+  if (!plan || !name) {$('room-name').focus();return;}
+  drawing=null;drawLeds();
+  roomDrawing={name,plan,points:$('room-shape').value==='polygon'?[]:null};
+  showRooms();
+  status(roomDrawing.points?'Tocca i vertici della stanza, poi chiudi il contorno.':'Tocca due angoli opposti della stanza.');
+};
+$('room-cancel').onclick=()=>{roomDrawing=null;showRooms();};
+function finishRoom(points) {
+  const {plan,name}=roomDrawing;
+  const xs=points.map(point=>point[0]),ys=points.map(point=>point[1]);
+  const x=Math.min(...xs),y=Math.min(...ys),width=Math.max(...xs)-x,height=Math.max(...ys)-y;
+  if(width<1 || height<1) {status('Scegli un’area più ampia.',true);return;}
+  plan.rooms=[...casaVivaWorkspace.plan(plan).rooms,{id:id(),name,x,y,width,height,...(roomDrawing.points?{points}:{})}];
+  roomDrawing=null;
+  $('room-name').value='';
+  showRooms();
+  changed();
+  status('Stanza aggiunta.');
+}
+$('room-finish').onclick=()=>{if (roomDrawing?.points?.length>=3) finishRoom(roomDrawing.points);};
+stage.addEventListener('click',event=>{
+  if (!roomDrawing) return;
+  const r=stage.getBoundingClientRect();
+  const x=clamp((event.clientX-r.left)*100/r.width,0,100), y=clamp((event.clientY-r.top)*100/r.height,0,100);
+  if (roomDrawing.points) {
+    if (roomDrawing.points.length<64) roomDrawing.points.push([x,y]);
+    showRooms();
+    return;
+  }
+  if (!roomDrawing.start) {roomDrawing.start=[x,y];showRooms();status('Tocca l’angolo opposto.');return;}
+  finishRoom([roomDrawing.start,[x,y]]);
+});
 
 $('background-preset').replaceChildren(
   new Option('Predefinito',''),
@@ -373,6 +540,7 @@ function markSelection() {
   if (entity) {
     $('entity-id').value = item.entity;
     $('entity-shape').value = item.shape;
+    $('entity-action').value = ['toggle','more-info'].includes(item.tap)?item.tap:'auto';
     $('choose-icon').hidden = item.shape === 'label';
     $('clear-icon').hidden = item.shape === 'label' || !item.image;
   }
@@ -413,6 +581,8 @@ function ledHint() {
 }
 
 $('led-start').onclick = () => {
+  roomDrawing=null;
+  showRooms();
   const entity = $('led-entity').value.trim();
   if (!ledEntity.test(entity)) return status('Inserisci l’ID di una luce o un interruttore.',true);
   drawing = {id:id(),name:entity,entity,start:null,segments:[]};
@@ -469,6 +639,7 @@ function render() {
   $('add-entity').disabled = !plan;
   $('furniture-catalog').hidden = !plan || !catalog.length;
   showBackground(plan);
+  showWorkspace(plan);
   $('apply-project').disabled = !project.plans.length;
   $('save-project').disabled = !project.plans.length;
   $('empty').hidden = Boolean(plan);
@@ -512,6 +683,7 @@ function render() {
   }
   markSelection();
   drawLeds();
+  showRooms();
 }
 
 function numberControl(event,field) {
@@ -568,6 +740,13 @@ $('entity-shape').onchange = event => {
   if (item?.kind !== 'entity') return;
   item.shape = event.target.value;
   render();
+  changed();
+};
+$('entity-action').onchange = event => {
+  const item=selectedItem();
+  if (item?.kind!=='entity') return;
+  if(event.target.value==='auto') delete item.tap;
+  else item.tap=event.target.value;
   changed();
 };
 $('choose-icon').onclick = () => $('icon-file').click();
@@ -693,7 +872,7 @@ stage.addEventListener('focusin',event => {
 });
 
 stage.addEventListener('pointerdown',event => {
-  if (drawing || !event.isPrimary || event.button!==0) return;
+  if (drawing || roomDrawing || !event.isPrimary || event.button!==0) return;
   const node = event.target.closest('.sprite');
   if (!node) {
     selectedId = null;
