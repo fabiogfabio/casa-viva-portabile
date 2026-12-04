@@ -61,6 +61,19 @@ function validate(project) {
 
 const styles = String.raw`
   ha-card {overflow:hidden; display:block}
+  dialog {padding:0; border:0; background:var(--card-background-color,#fff); color:inherit}
+  dialog:not([open]) {display:block; position:static; width:100%; max-width:none; margin:0; background:transparent}
+  dialog[open] {position:fixed; inset:0; box-sizing:border-box; width:100%; height:100dvh;
+    max-width:none; max-height:none; margin:0; overscroll-behavior:contain}
+  dialog[open] ha-card {width:100%; height:100%; display:grid; grid-template-rows:auto minmax(0,1fr);
+    box-sizing:border-box; border:0; border-radius:0}
+  dialog[open] header {padding-block-start:max(10px,env(safe-area-inset-top))}
+  dialog[open] .map-frame {display:grid; place-items:center; min-height:0; overflow:auto;
+    container-type:size; background:var(--primary-background-color,#f3f4f6)}
+  dialog[open] .map {width:min(100%,calc((100dvh - 65px) * var(--plan-ratio,1)));
+    width:min(100cqw,calc(100cqh * var(--plan-ratio,1)))}
+  dialog[open] casa-viva-portabile-editor {display:block; min-height:0; overflow:auto;
+    --casa-viva-frame-height:calc(100% - 1rem); --casa-viva-frame-min-height:0px}
   header {padding:10px 12px; display:flex; flex-wrap:wrap; gap:8px}
   header[hidden] {display:none}
   header button {font:inherit; color:inherit; padding:6px 12px; border:1px solid var(--divider-color,#aaa);
@@ -104,13 +117,29 @@ function artwork(source,alt='') {
 
 class PortableMap extends HTMLElement {
   #root = this.attachShadow({mode:'open'});
+  #screen = document.createElement('dialog');
   #nodes = [];
   #editButton;
   #editor;
+  #screenButton;
   #saving = false;
 
   static getConfigElement() { return document.createElement(editorTag); }
   static getStubConfig() { return {}; }
+
+  constructor() {
+    super();
+    const style = document.createElement('style');
+    style.textContent = styles;
+    this.#screen.setAttribute('role','presentation');
+    this.#screen.setAttribute('aria-label','Piantina');
+    this.#screen.addEventListener('close',()=> {
+      this.#screen.setAttribute('role','presentation');
+      this.updateScreenButton();
+      this.#screenButton?.focus();
+    });
+    this.#root.append(style,this.#screen);
+  }
 
   setConfig(config) {
     if (this.#editor) return;
@@ -129,13 +158,42 @@ class PortableMap extends HTMLElement {
 
   getCardSize() { return 7; }
 
+  disconnectedCallback() {
+    if (this.#screen.open) this.#screen.close();
+  }
+
+  screenButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fullscreen';
+    button.onclick = () => {
+      if (this.#screen.open) {
+        this.#screen.close();
+        return;
+      }
+      this.#screen.removeAttribute('role');
+      this.#screen.showModal();
+      this.updateScreenButton();
+      button.focus();
+    };
+    this.#screenButton = button;
+    this.updateScreenButton();
+    return button;
+  }
+
+  updateScreenButton() {
+    if (!this.#screenButton) return;
+    const expanded = this.#screen.open;
+    this.#screenButton.textContent = expanded ? 'Esci da schermo intero' : 'Schermo intero';
+    this.#screenButton.setAttribute('aria-pressed',String(expanded));
+  }
+
   render() {
     const plan = this.plans.find(value => value.id === this.selected);
     this.#nodes = [];
-    const style = document.createElement('style');
-    style.textContent = styles;
     const card = document.createElement('ha-card');
-    this.#root.replaceChildren(style,card);
+    this.#screen.replaceChildren(card);
+    this.#screenButton = undefined;
     const header = document.createElement('header');
     const edit = document.createElement('button');
     edit.type = 'button';
@@ -159,10 +217,18 @@ class PortableMap extends HTMLElement {
       button.onclick = () => {this.selected=candidate.id;this.render();};
       header.append(button);
     }
-    header.append(edit);
+    header.append(edit,this.screenButton());
+    const frame = document.createElement('div');
+    frame.className = 'map-frame';
     const map = document.createElement('div');
     map.className = 'map';
-    map.append(artwork(plan.image,plan.name));
+    const floor = artwork(plan.image,plan.name);
+    const updateRatio = () => {
+      if (floor.naturalHeight) map.style.setProperty('--plan-ratio',floor.naturalWidth/floor.naturalHeight);
+    };
+    floor.addEventListener('load',updateRatio,{once:true});
+    updateRatio();
+    map.append(floor);
     for (const item of plan.items) {
       const interactive = item.kind === 'entity' && Boolean(item.entity);
       if (item.kind === 'entity' && !interactive && !item.image) continue;
@@ -217,7 +283,8 @@ class PortableMap extends HTMLElement {
       }
       map.append(layer);
     }
-    card.append(header,map);
+    frame.append(map);
+    card.append(header,frame);
     this.updateEntities();
   }
 
@@ -282,7 +349,7 @@ class PortableMap extends HTMLElement {
       }
     });
     this.#editor = editor;
-    header.replaceChildren(cancel);
+    header.replaceChildren(cancel,this.screenButton());
     card.replaceChildren(header,editor);
     cancel.focus();
   }
@@ -334,6 +401,7 @@ class PortableMap extends HTMLElement {
         }));
       }
     } else {
+      if (this.#screen.open) this.#screen.close();
       this.dispatchEvent(new CustomEvent('hass-more-info',{
         bubbles:true,composed:true,detail:{entityId:item.entity}
       }));
@@ -373,7 +441,7 @@ class PortableConfig extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     this.#frame.title = 'Editor piantine';
     this.#frame.setAttribute('sandbox','allow-scripts allow-downloads');
-    this.#frame.style.cssText = 'display:block;width:100%;height:min(75vh,840px);min-height:420px;border:0;border-radius:8px';
+    this.#frame.style.cssText = 'display:block;width:100%;height:var(--casa-viva-frame-height,min(75vh,840px));min-height:var(--casa-viva-frame-min-height,420px);border:0;border-radius:8px';
     this.notice = document.createElement('p');
     this.notice.setAttribute('role','status');
     root.append(this.notice,this.#frame);

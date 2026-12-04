@@ -13,7 +13,9 @@ Scheda Home Assistant per creare una mappa interattiva a partire da immagini. Il
 3. Salva la scheda nella dashboard, poi premi **Modifica pianta** direttamente sulla mappa. Carica una nuova piantina oppure apri il JSON esportato dall’editor.
 4. Trascina gli elementi sulla piantina e premi **Salva pianta**. L’editor diretto richiede un account amministratore e una dashboard modificabile dall’interfaccia di Home Assistant.
 
-Per dedicare tutta la vista alla piantina, crea una vista di tipo **Pannello** e aggiungi **Casa Viva Portabile** come unica scheda. Puoi usare la stessa vista dal PC e dalle app Companion.
+Premi **Schermo intero** dalla scheda per ingrandire la piantina. Puoi usare lo stesso pulsante mentre modifichi la pianta. Per tornare alla dashboard, premi **Esci da schermo intero**.
+
+Per dedicare stabilmente una vista alla piantina, crea una vista di tipo **Pannello** e aggiungi **Casa Viva Portabile** come unica scheda.
 
 Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Puoi riposizionare la copia indipendentemente.
 
