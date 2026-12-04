@@ -2,7 +2,7 @@
 
 Scheda Home Assistant per creare una mappa interattiva a partire da immagini. Il progetto parte vuoto. Puoi caricare piantine, arredi e icone, creare aree interattive e disegnare strisce LED.
 
-![Demo nel soggiorno: modifica sulla piantina, clonazione, catalogo arredi ed etichette con temperatura e umidità](https://raw.githubusercontent.com/fabiogfabio/casa-viva-portabile/main/docs/anteprima.gif)
+![Demo nel soggiorno: piantina adattiva, sfondi, arredi di catalogo ed etichette con temperatura e umidità](https://raw.githubusercontent.com/fabiogfabio/casa-viva-portabile/main/docs/anteprima.gif)
 
 ## Home Assistant
 
@@ -13,17 +13,21 @@ Scheda Home Assistant per creare una mappa interattiva a partire da immagini. Il
 3. Salva la scheda nella dashboard, poi premi **Modifica pianta** direttamente sulla mappa. Carica una nuova piantina oppure apri il JSON esportato dall’editor.
 4. Trascina gli elementi sulla piantina e premi **Salva pianta**. L’editor diretto richiede un account amministratore e una dashboard modificabile dall’interfaccia di Home Assistant.
 
-Premi **Schermo intero** dalla scheda per ingrandire la piantina. Puoi usare lo stesso pulsante mentre modifichi la pianta. Per tornare alla dashboard, premi **Esci da schermo intero**.
+La piantina si adatta alla larghezza della scheda e all’altezza dello schermo, mantenendo le proporzioni. Puoi usarla nella stessa dashboard da PC, tablet e telefono.
 
 Per dedicare stabilmente una vista alla piantina, crea una vista di tipo **Pannello** e aggiungi **Casa Viva Portabile** come unica scheda.
 
 Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Puoi riposizionare la copia indipendentemente.
 
+## Sfondo della piantina
+
+Apri **Modifica pianta → Piantine → Sfondo**. Puoi scegliere una tinta unita, un pattern colorato o una texture. Con **Importa sfondo** puoi caricare un’immagine e impostarla come trama ripetuta o come sfondo a copertura. Ogni piantina conserva il suo sfondo nel progetto. Una piantina con trasparenza lascia vedere lo sfondo anche tra le stanze.
+
 Le piantine e le immagini importate vengono memorizzate nella configurazione della scheda. Il modulo JavaScript distribuito contiene l’editor e la scheda e parte da un progetto vuoto.
 
 ## Catalogo arredi
 
-In **Modifica pianta → Catalogo arredi** trovi tavoli, sedie, divani, letti, mobili contenitori e piante, con dieci varianti per categoria. Scegli un arredo per aggiungerlo al centro della pianta e poi trascinalo nella posizione desiderata. Per usare immagini tue, scegli **Importa arredi**.
+In **Modifica pianta → Catalogo arredi** trovi 85 arredi tra tavoli, sedie, divani, letti, mobili contenitori e piante. I 25 arredi ispirati a modelli IKEA sono nelle rispettive categorie e iniziano con **IKEA**. Scegli un arredo per aggiungerlo al centro della pianta e poi trascinalo nella posizione desiderata. Per usare immagini tue, scegli **Importa arredi**.
 
 [Guida per creare arredi con l’IA](https://github.com/fabiogfabio/casa-viva-portabile/blob/main/docs/arredi-con-ia.md)
 

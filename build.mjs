@@ -1,11 +1,13 @@
 import {readFile, writeFile} from 'node:fs/promises';
 
 const file = name => new URL(name,import.meta.url);
-const [editor,card,catalog] = await Promise.all(
-  ['editor-piantine.html','src/card.js','assets/furniture-catalog.js'].map(name=>readFile(file(name),'utf8'))
+const assets = ['assets/furniture-catalog.js','assets/background-textures.js','assets/plan-backgrounds.js'];
+const [editor,card,...scripts] = await Promise.all(
+  ['editor-piantine.html','src/card.js',...assets].map(name=>readFile(file(name),'utf8'))
 );
-const bundledEditor = editor.replace(
-  '<script src="assets/furniture-catalog.js"></script>',
-  () => '<script>'+catalog+'</script>'
+const bundledEditor = assets.reduce((html,path,index) => html.replace(
+  '<script src="'+path+'"></script>', () => '<script>'+scripts[index]+'</script>'
+),editor);
+await writeFile(file('casa-viva-portabile.js'),
+  'const editorHtml = '+JSON.stringify(bundledEditor)+';\n'+scripts.slice(1).join('\n')+card
 );
-await writeFile(file('casa-viva-portabile.js'),'const editorHtml = '+JSON.stringify(bundledEditor)+';\n'+card);

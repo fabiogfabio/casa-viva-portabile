@@ -41,7 +41,8 @@ function validate(project) {
         end:point(segment?.end),...(segment.control == null ? {} : {control:point(segment.control)})
       }))};
     });
-    return {image:plan.image,strips,items:cleanEntries(plan.items,item => {
+    const background = casaVivaBackgrounds.normalize(plan.background);
+    return {image:plan.image,strips,...(background ? {background} : {}),items:cleanEntries(plan.items,item => {
       const {x,y,width,angle,image} = item;
       if (!inRange(x,0,100) || !inRange(y,0,100) || !inRange(width,1,100) || !inRange(angle,0,360)) {
         throw Error('Posizione o dimensione di un elemento non valida.');
@@ -61,19 +62,9 @@ function validate(project) {
 
 const styles = String.raw`
   ha-card {overflow:hidden; display:block}
-  dialog {padding:0; border:0; background:var(--card-background-color,#fff); color:inherit}
-  dialog:not([open]) {display:block; position:static; width:100%; max-width:none; margin:0; background:transparent}
-  dialog[open] {position:fixed; inset:0; box-sizing:border-box; width:100%; height:100dvh;
-    max-width:none; max-height:none; margin:0; overscroll-behavior:contain}
-  dialog[open] ha-card {width:100%; height:100%; display:grid; grid-template-rows:auto minmax(0,1fr);
-    box-sizing:border-box; border:0; border-radius:0}
-  dialog[open] header {padding-block-start:max(10px,env(safe-area-inset-top))}
-  dialog[open] .map-frame {display:grid; place-items:center; min-height:0; overflow:auto;
-    container-type:size; background:var(--primary-background-color,#f3f4f6)}
-  dialog[open] .map {width:min(100%,calc((100dvh - 65px) * var(--plan-ratio,1)));
-    width:min(100cqw,calc(100cqh * var(--plan-ratio,1)))}
-  dialog[open] casa-viva-portabile-editor {display:block; min-height:0; overflow:auto;
-    --casa-viva-frame-height:calc(100% - 1rem); --casa-viva-frame-min-height:0px}
+  .map-frame {display:grid; justify-items:center; min-width:0}
+  .map-frame[data-plan-background] {padding:clamp(6px,1.5vw,16px)}
+  .map {width:min(100%,calc(var(--map-available-height,max(140px,100dvh - 10rem)) * var(--plan-ratio,1)))}
   header {padding:10px 12px; display:flex; flex-wrap:wrap; gap:8px}
   header[hidden] {display:none}
   header button {font:inherit; color:inherit; padding:6px 12px; border:1px solid var(--divider-color,#aaa);
@@ -117,29 +108,15 @@ function artwork(source,alt='') {
 
 class PortableMap extends HTMLElement {
   #root = this.attachShadow({mode:'open'});
-  #screen = document.createElement('dialog');
   #nodes = [];
   #editButton;
   #editor;
-  #screenButton;
   #saving = false;
+  #mapFrame;
+  #toolbarObserver = new ResizeObserver(()=>this.fitMap());
 
   static getConfigElement() { return document.createElement(editorTag); }
   static getStubConfig() { return {}; }
-
-  constructor() {
-    super();
-    const style = document.createElement('style');
-    style.textContent = styles;
-    this.#screen.setAttribute('role','presentation');
-    this.#screen.setAttribute('aria-label','Piantina');
-    this.#screen.addEventListener('close',()=> {
-      this.#screen.setAttribute('role','presentation');
-      this.updateScreenButton();
-      this.#screenButton?.focus();
-    });
-    this.#root.append(style,this.#screen);
-  }
 
   setConfig(config) {
     if (this.#editor) return;
@@ -158,42 +135,37 @@ class PortableMap extends HTMLElement {
 
   getCardSize() { return 7; }
 
+  connectedCallback() {
+    window.addEventListener('resize',this.fitMap);
+    if (this.#mapFrame) this.#toolbarObserver.observe(this.#mapFrame.previousElementSibling);
+    this.fitMap();
+  }
+
   disconnectedCallback() {
-    if (this.#screen.open) this.#screen.close();
+    window.removeEventListener('resize',this.fitMap);
+    this.#toolbarObserver.disconnect();
   }
 
-  screenButton() {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'fullscreen';
-    button.onclick = () => {
-      if (this.#screen.open) {
-        this.#screen.close();
-        return;
-      }
-      this.#screen.removeAttribute('role');
-      this.#screen.showModal();
-      this.updateScreenButton();
-      button.focus();
-    };
-    this.#screenButton = button;
-    this.updateScreenButton();
-    return button;
-  }
-
-  updateScreenButton() {
-    if (!this.#screenButton) return;
-    const expanded = this.#screen.open;
-    this.#screenButton.textContent = expanded ? 'Esci da schermo intero' : 'Schermo intero';
-    this.#screenButton.setAttribute('aria-pressed',String(expanded));
-  }
+  fitMap = () => {
+    const frame = this.#mapFrame;
+    if (!frame?.isConnected) return;
+    const viewportHeight = window.innerHeight;
+    const top = Math.min(Math.max(0,frame.getBoundingClientRect().top),viewportHeight*.42);
+    const style = getComputedStyle(frame);
+    const padding = parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+    const available = Math.max(140,viewportHeight-top-padding-16);
+    frame.style.setProperty('--map-available-height',available+'px');
+  };
 
   render() {
     const plan = this.plans.find(value => value.id === this.selected);
     this.#nodes = [];
+    const style = document.createElement('style');
+    style.textContent = styles;
     const card = document.createElement('ha-card');
-    this.#screen.replaceChildren(card);
-    this.#screenButton = undefined;
+    this.#toolbarObserver.disconnect();
+    this.#mapFrame = undefined;
+    this.#root.replaceChildren(style,card);
     const header = document.createElement('header');
     const edit = document.createElement('button');
     edit.type = 'button';
@@ -217,9 +189,10 @@ class PortableMap extends HTMLElement {
       button.onclick = () => {this.selected=candidate.id;this.render();};
       header.append(button);
     }
-    header.append(edit,this.screenButton());
+    header.append(edit);
     const frame = document.createElement('div');
     frame.className = 'map-frame';
+    casaVivaBackgrounds.apply(frame,plan.background);
     const map = document.createElement('div');
     map.className = 'map';
     const floor = artwork(plan.image,plan.name);
@@ -285,6 +258,9 @@ class PortableMap extends HTMLElement {
     }
     frame.append(map);
     card.append(header,frame);
+    this.#mapFrame = frame;
+    this.#toolbarObserver.observe(header);
+    this.fitMap();
     this.updateEntities();
   }
 
@@ -349,7 +325,9 @@ class PortableMap extends HTMLElement {
       }
     });
     this.#editor = editor;
-    header.replaceChildren(cancel,this.screenButton());
+    this.#mapFrame = undefined;
+    this.#toolbarObserver.disconnect();
+    header.replaceChildren(cancel);
     card.replaceChildren(header,editor);
     cancel.focus();
   }
@@ -401,7 +379,6 @@ class PortableMap extends HTMLElement {
         }));
       }
     } else {
-      if (this.#screen.open) this.#screen.close();
       this.dispatchEvent(new CustomEvent('hass-more-info',{
         bubbles:true,composed:true,detail:{entityId:item.entity}
       }));
@@ -441,7 +418,7 @@ class PortableConfig extends HTMLElement {
     const root = this.attachShadow({mode:'open'});
     this.#frame.title = 'Editor piantine';
     this.#frame.setAttribute('sandbox','allow-scripts allow-downloads');
-    this.#frame.style.cssText = 'display:block;width:100%;height:var(--casa-viva-frame-height,min(75vh,840px));min-height:var(--casa-viva-frame-min-height,420px);border:0;border-radius:8px';
+    this.#frame.style.cssText = 'display:block;width:100%;height:min(75vh,840px);min-height:420px;border:0;border-radius:8px';
     this.notice = document.createElement('p');
     this.notice.setAttribute('role','status');
     root.append(this.notice,this.#frame);
