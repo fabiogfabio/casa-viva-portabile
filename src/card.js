@@ -2,7 +2,7 @@ const cardTag = 'casa-viva-portabile';
 const editorTag = cardTag + '-editor';
 const imageData = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 const entityId = /^[a-z0-9_]+\.[a-z0-9_]+$/;
-const shapes = new Set(['icon','circle','rectangle']);
+const shapes = new Set(['icon','label','circle','rectangle']);
 const hasImage = value => typeof value === 'string' && imageData.test(value);
 const inRange = (value,min,max) => Number.isFinite(value) && value>=min && value<=max;
 const svg = 'http://www.w3.org/2000/svg';
@@ -66,6 +66,7 @@ const styles = String.raw`
   header button {font:inherit; color:inherit; padding:6px 12px; border:1px solid var(--divider-color,#aaa);
     border-radius:8px; background:transparent; cursor:pointer}
   header button[aria-pressed=true] {border-color:var(--primary-color); color:var(--primary-color)}
+  header .edit {margin-inline-start:auto}
   p {padding:12px 16px}
   .led-map {position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
   .led-map path {fill:none; stroke-linecap:round; vector-effect:non-scaling-stroke}
@@ -86,6 +87,11 @@ const styles = String.raw`
   button.object[data-shape=icon] ha-icon {width:100%; height:100%; color:var(--primary-text-color,#202020);
     border-radius:50%; background:var(--card-background-color,#fff); pointer-events:none}
   button.object[data-shape=icon].on ha-icon {color:var(--state-light-active-color,#dc8a00)}
+  button.object[data-shape=label] {width:max-content!important; max-width:9rem; min-height:24px;
+    aspect-ratio:auto; padding:3px 6px; border:1px solid var(--divider-color,#aaa); border-radius:4px;
+    background:var(--card-background-color,#fff); color:var(--primary-text-color,#202020);
+    font:600 12px/1.2 system-ui,sans-serif; text-align:center}
+  .value {max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none}
 `;
 
 function artwork(source,alt='') {
@@ -99,11 +105,16 @@ function artwork(source,alt='') {
 class PortableMap extends HTMLElement {
   #root = this.attachShadow({mode:'open'});
   #nodes = [];
+  #editButton;
+  #editor;
+  #saving = false;
 
   static getConfigElement() { return document.createElement(editorTag); }
   static getStubConfig() { return {}; }
 
   setConfig(config) {
+    if (this.#editor) return;
+    this.config = config;
     this.plans = config.project ? validate(config.project).plans : [];
     if (!this.plans.some(plan => plan.id === this.selected)) this.selected = this.plans[0]?.id;
     this.render();
@@ -111,6 +122,8 @@ class PortableMap extends HTMLElement {
 
   set hass(value) {
     this.homeAssistant = value;
+    if (this.#editButton) this.#editButton.hidden = !value?.user?.is_admin;
+    if (this.#editor) this.#editor.hass = value;
     this.updateEntities();
   }
 
@@ -123,15 +136,22 @@ class PortableMap extends HTMLElement {
     style.textContent = styles;
     const card = document.createElement('ha-card');
     this.#root.replaceChildren(style,card);
+    const header = document.createElement('header');
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'edit';
+    edit.textContent = 'Modifica pianta';
+    edit.hidden = !this.homeAssistant?.user?.is_admin;
+    edit.onclick = () => this.openEditor(card,header);
+    this.#editButton = edit;
     if (!plan) {
       const hint = document.createElement('p');
-      hint.textContent = 'Modifica la scheda per aggiungere una piantina o aprire un progetto JSON.';
-      card.append(hint);
+      hint.textContent = 'Aggiungi una piantina o apri un progetto JSON.';
+      header.append(edit);
+      card.append(header,hint);
       return;
     }
-    const header = document.createElement('header');
-    header.hidden = this.plans.length < 2;
-    for (const candidate of this.plans) {
+    for (const candidate of this.plans.length > 1 ? this.plans : []) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = candidate.name;
@@ -139,6 +159,7 @@ class PortableMap extends HTMLElement {
       button.onclick = () => {this.selected=candidate.id;this.render();};
       header.append(button);
     }
+    header.append(edit);
     const map = document.createElement('div');
     map.className = 'map';
     map.append(artwork(plan.image,plan.name));
@@ -151,14 +172,19 @@ class PortableMap extends HTMLElement {
       node.style.top = item.y + '%';
       node.style.width = item.width + '%';
       node.style.setProperty('--angle',item.angle + 'deg');
-      if (item.image) node.append(artwork(item.image,interactive ? '' : item.name));
+      if (item.image && item.shape !== 'label') node.append(artwork(item.image,interactive ? '' : item.name));
       if (interactive) {
         node.type = 'button';
         node.dataset.shape = item.shape;
         const icon = item.shape === 'icon' && !item.image ? document.createElement('ha-icon') : null;
         if (icon) node.append(icon);
+        const label = item.shape === 'label' ? document.createElement('span') : null;
+        if (label) {
+          label.className = 'value';
+          node.append(label);
+        }
         node.onclick = () => this.activate(item);
-        this.#nodes.push({node,icon,item});
+        this.#nodes.push({node,icon,item,label});
       }
       map.append(node);
     }
@@ -196,12 +222,18 @@ class PortableMap extends HTMLElement {
   }
 
   updateEntities() {
-    for (const {node,icon,item} of this.#nodes) {
+    for (const {node,icon,item,label} of this.#nodes) {
       const state = this.homeAssistant?.states?.[item.entity];
       const available = !!state && !['unknown','unavailable'].includes(state.state);
       const name = item.name === 'Entità' ? state?.attributes?.friendly_name || item.entity : item.name;
-      node.title = name;
-      node.setAttribute('aria-label',name);
+      if (label) {
+        const unit = state?.attributes?.unit_of_measurement;
+        const fallback = unit ? state.state+' '+unit : state?.state;
+        const value = available ? this.homeAssistant?.formatEntityState?.(state) || fallback : 'Non disponibile';
+        label.textContent = value;
+        node.title = name+' · '+value;
+      } else node.title = name;
+      node.setAttribute('aria-label',node.title);
       node.setAttribute('aria-disabled',String(!available));
       node.classList.toggle('on',state?.state==='on');
       if (canToggle(item.entity)) node.setAttribute('aria-pressed',String(state?.state==='on'));
@@ -213,6 +245,80 @@ class PortableMap extends HTMLElement {
       }
       if (icon) icon.icon = state?.attributes?.icon ||
         (item.entity.startsWith('light.') ? 'mdi:lightbulb' : item.entity.startsWith('switch.') ? 'mdi:toggle-switch' : 'mdi:circle-outline');
+    }
+  }
+
+  openEditor(card,header) {
+    if (!this.homeAssistant?.user?.is_admin || this.#editor) return;
+    const editor = document.createElement(editorTag);
+    editor.inline = true;
+    editor.setConfig(this.config);
+    editor.hass = this.homeAssistant;
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Annulla';
+    cancel.onclick = () => {
+      if (this.#saving) return;
+      this.#editor = null;
+      this.render();
+      this.#editButton.focus();
+    };
+    editor.addEventListener('config-changed',async event => {
+      if (this.#saving) return;
+      this.#saving = true;
+      cancel.disabled = true;
+      editor.setBusy(true);
+      try {
+        await this.saveProject(event.detail.config.project);
+        this.#editor = null;
+        this.setConfig(event.detail.config);
+        this.#editButton.focus();
+      } catch (error) {
+        editor.notice.textContent = error instanceof Error ? error.message : 'Home Assistant non ha salvato la pianta.';
+      } finally {
+        this.#saving = false;
+        cancel.disabled = false;
+        editor.setBusy(false);
+      }
+    });
+    this.#editor = editor;
+    header.replaceChildren(cancel);
+    card.replaceChildren(header,editor);
+    cancel.focus();
+  }
+
+  async saveProject(project) {
+    const [dashboard,viewPath] = location.pathname.split('/').filter(Boolean);
+    const url_path = dashboard === 'lovelace' ? null : dashboard;
+    const hass = this.homeAssistant;
+    const config = await hass.callWS({type:'lovelace/config',url_path,force:true});
+    const expected = this.config.project ? JSON.stringify(validate(this.config.project)) : undefined;
+    const matches = [];
+    function find(items) {
+      for (const item of items ?? []) {
+        if (item.type === 'custom:'+cardTag) {
+          try {
+            const current = item.project ? JSON.stringify(validate(item.project)) : undefined;
+            if (current === expected) matches.push(item);
+          } catch {}
+        }
+        find(item.cards);
+        find(item.sections);
+        if (item.card) find([item.card]);
+      }
+    }
+    const views = config.views ?? [];
+    const currentView = views.find(view => view.path === viewPath) ??
+      (viewPath && /^\d+$/.test(viewPath) ? views[Number(viewPath)] : undefined);
+    find(currentView ? [currentView] : views);
+    if (matches.length !== 1) {
+      throw new Error('Piantina modificata altrove o presente più volte. Ricarica la vista, oppure salva dalle impostazioni della scheda.');
+    }
+    matches[0].project = project;
+    try {
+      await hass.callWS({type:'lovelace/config/save',url_path,config});
+    } catch {
+      throw new Error('Home Assistant non ha salvato la pianta. Controlla che la dashboard sia modificabile.');
     }
   }
 
@@ -244,16 +350,17 @@ class PortableConfig extends HTMLElement {
     if (event.source !== this.#frame.contentWindow) return;
     if (event.data?.type === 'casa-viva-ready') {
       this.#ready = true;
-      this.send('casa-viva-load',{project:this.#config.project});
+      this.send('casa-viva-load',{project:this.#config.project,inline:this.inline});
       this.sendEntities(true);
     }
     if (event.data?.type === 'casa-viva-project') {
       try {
         const project = validate(event.data.project);
-        this.#config = {...this.#config,project};
+        const config = {...this.#config,project};
+        if (!this.inline) this.#config = config;
         this.notice.textContent = '';
         this.dispatchEvent(new CustomEvent('config-changed',{
-          bubbles:true,composed:true,detail:{config:this.#config}
+          bubbles:!this.inline,composed:!this.inline,detail:{config}
         }));
       } catch (error) {
         this.notice.textContent = error.message;
@@ -296,6 +403,10 @@ class PortableConfig extends HTMLElement {
 
   send(type,values) {
     if (this.#ready) this.#frame.contentWindow.postMessage({type,...values},'*');
+  }
+
+  setBusy(busy) {
+    this.send('casa-viva-busy',{busy});
   }
 
   sendEntities(force=false) {
