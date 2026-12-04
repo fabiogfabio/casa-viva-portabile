@@ -56,7 +56,7 @@ function validate(project) {
         return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape,...(tap?{tap}:{})};
       }
       if (!hasImage(image)) throw Error('Immagine di un arredo non valida.');
-      return {x,y,width,angle,image};
+      return {x,y,width,angle,image,...(item.mirrorX===true?{mirrorX:true}:{}),...(item.mirrorY===true?{mirrorY:true}:{})};
     })};
   })};
 }
@@ -129,6 +129,7 @@ const styles = String.raw`
   img {display:block; width:100%; height:auto}
   .object {position:absolute; transform:translate(-50%,-50%) rotate(var(--angle)); padding:0;
     border:0; background:none; color:inherit;z-index:2}
+  .object img {transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
   button.object {cursor:pointer; display:grid; place-items:center; aspect-ratio:1}
   button.object[aria-disabled=true] {cursor:default}
   button.object img {height:100%; object-fit:contain; pointer-events:none}
@@ -300,6 +301,8 @@ class PortableMap extends HTMLElement {
       node.style.top = item.y + '%';
       node.style.width = item.width + '%';
       node.style.setProperty('--angle',item.angle + 'deg');
+      if (item.mirrorX) node.style.setProperty('--mirror-x','-1');
+      if (item.mirrorY) node.style.setProperty('--mirror-y','-1');
       if (item.image && item.shape !== 'label') node.append(artwork(item.image,interactive ? '' : item.name));
       if (interactive) {
         node.type = 'button';

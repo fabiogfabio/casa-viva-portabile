@@ -21,7 +21,7 @@ Premi **Crea pagina intera** sulla scheda con un account amministratore. Casa Vi
 - In **Stanze** disegna un rettangolo con due tocchi oppure traccia un contorno libero. Selezionando la stanza sulla plancia puoi evidenziarla e filtrare i dispositivi collocati nell’area.
 - In **Entità della piantina** collega temperatura, umidità, termostato, consumo e persone. Le luci e i dispositivi si ricavano dai punti già associati alle entità. I dettagli dei dispositivi aprono i controlli di Home Assistant.
 
-Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Puoi riposizionare la copia indipendentemente.
+Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Con **Specchia in orizzontale** e **Specchia in verticale** puoi ribaltare un arredo mantenendo la rotazione e la posizione.
 
 ## Sfondo della piantina
 

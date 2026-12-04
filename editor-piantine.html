@@ -64,7 +64,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 .sprite.entity[data-shape=label] span{display:block;width:auto;height:auto;max-width:100%;padding:5px 7px;
   border:1px solid #879983;border-radius:4px;font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 .sprite[aria-pressed=true]{outline:2px solid #b75c22;outline-offset:2px;z-index:1}
-.sprite img{display:block;width:100%;height:auto;pointer-events:none;user-select:none;filter:drop-shadow(0 1px 1px #19281e60)}
+.sprite img{display:block;width:100%;height:auto;pointer-events:none;user-select:none;filter:drop-shadow(0 1px 1px #19281e60);transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
 [hidden]{display:none!important}
 @media(min-width:721px){body[data-inline] #workspace{position:sticky;top:8px}}
 @media(max-width:720px){main{grid-template-columns:minmax(0,1fr);gap:12px}aside{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#status{grid-column:1/-1}#workspace{min-height:230px;padding:8px}body[data-inline] #workspace{grid-row:1}}
@@ -132,6 +132,10 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
           <label>Rotazione (°)<input id="item-angle" type="number" step="any"></label>
         </div>
         <label>Angolo<input id="angle-slider" aria-label="Angolo di rotazione" type="range" min="0" max="359.9" step="0.1"></label>
+        <div class="row" id="mirror-controls" hidden>
+          <button type="button" data-mirror="mirrorX" aria-pressed="false">Specchia in orizzontale</button>
+          <button type="button" data-mirror="mirrorY" aria-pressed="false">Specchia in verticale</button>
+        </div>
         <button id="clone-item" hidden>Clona arredo</button>
         <button id="remove-item">Elimina arredo</button>
       </div>
@@ -521,6 +525,8 @@ function position(node,item) {
   node.style.top = item.y+'%';
   node.style.width = item.width+'%';
   node.style.setProperty('--angle',item.angle+'deg');
+  node.style.setProperty('--mirror-x',item.mirrorX===true?'-1':'1');
+  node.style.setProperty('--mirror-y',item.mirrorY===true?'-1':'1');
 }
 
 function markSelection() {
@@ -537,6 +543,10 @@ function markSelection() {
   const entity = item.kind === 'entity';
   $('entity-controls').hidden = !entity;
   $('clone-item').hidden = entity;
+  $('mirror-controls').hidden = entity;
+  for (const button of $('mirror-controls').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed',String(item[button.dataset.mirror]===true));
+  }
   if (entity) {
     $('entity-id').value = item.entity;
     $('entity-shape').value = item.shape;
@@ -703,6 +713,16 @@ function numberControl(event,field) {
 $('open-project').onclick = () => $('project-file').click();
 $('add-plan').onclick = () => $('plan-file').click();
 $('add-item').onclick = () => $('item-file').click();
+for (const button of $('mirror-controls').querySelectorAll('button')) button.onclick=()=>{
+  const item=selectedItem();
+  if (!item || item.kind==='entity') return;
+  const axis=button.dataset.mirror;
+  if (item[axis]===true) delete item[axis];
+  else item[axis]=true;
+  position(stage.querySelector('.sprite[aria-pressed=true]'),item);
+  button.setAttribute('aria-pressed',String(item[axis]===true));
+  changed();
+};
 $('clone-item').onclick = () => {
   const item = selectedItem();
   if (!item || item.kind === 'entity') return;
