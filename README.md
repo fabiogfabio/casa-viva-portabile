@@ -23,6 +23,16 @@ Premi **Crea pagina intera** sulla scheda con un account amministratore. Casa Vi
 
 Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Con **Specchia in orizzontale** e **Specchia in verticale** puoi ribaltare un arredo mantenendo la rotazione e la posizione.
 
+## Mappa su telefono
+
+Nelle viste **Pannello** la piantina si apre intera automaticamente su schermi piccoli. Si adatta al passaggio da verticale a orizzontale e resta visibile senza scorrere. **Riduci** torna ai pannelli; nelle altre viste puoi aprirla con **Piantina intera**. Per aprirla avviando Home Assistant, imposta come predefinita la dashboard che contiene la vista Pannello.
+
+## Tapparelle animate
+
+1. In **Modifica pianta** aggiungi o seleziona un’entità `cover.*`.
+2. In **Forma** scegli **Tapparella animata**, trascinala sul vetro e regola larghezza, altezza e rotazione per adattarla alla finestra.
+3. Salva la pianta. Le lamelle seguono la posizione inviata da Home Assistant durante l’apertura e la chiusura. Tocca la tapparella per aprire i comandi nativi.
+
 ## Sfondo della piantina
 
 Apri **Modifica pianta → Piantine → Sfondo**. Puoi scegliere una tinta unita, un pattern colorato o una texture. Con **Importa sfondo** puoi caricare un’immagine e impostarla come trama ripetuta o come sfondo a copertura. Ogni piantina conserva il suo sfondo nel progetto. Una piantina con trasparenza lascia vedere lo sfondo anche tra le stanze.

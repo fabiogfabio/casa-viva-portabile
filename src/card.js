@@ -2,7 +2,9 @@ const cardTag = 'casa-viva-portabile';
 const editorTag = cardTag + '-editor';
 const imageData = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 const entityId = /^[a-z0-9_]+\.[a-z0-9_]+$/;
-const shapes = new Set(['icon','label','circle','rectangle']);
+const shapes = new Set(['icon','label','circle','rectangle','shutter']);
+const coverId = /^cover\.[a-z0-9_]+$/;
+const compactMapQuery = '(max-width:760px), (max-width:1100px) and (max-height:620px) and (orientation:landscape)';
 const hasImage = value => typeof value === 'string' && imageData.test(value);
 const inRange = (value,min,max) => Number.isFinite(value) && value>=min && value<=max;
 const svg = 'http://www.w3.org/2000/svg';
@@ -52,8 +54,14 @@ function validate(project) {
             !shapes.has(item.shape) || (image != null && !hasImage(image))) {
           throw Error('Configurazione di un’entità non valida.');
         }
+        if (item.shape === 'shutter' && ((item.entity && !coverId.test(item.entity)) ||
+            (item.shutterHeight != null && !inRange(item.shutterHeight,10,500)))) {
+          throw Error('Configurazione della tapparella non valida.');
+        }
         const tap=['toggle','more-info'].includes(item.tap)?item.tap:undefined;
-        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape,...(tap?{tap}:{})};
+        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape,
+          ...(item.shape==='shutter' && item.shutterHeight != null ? {shutterHeight:item.shutterHeight} : {}),
+          ...(tap?{tap}:{})};
       }
       if (!hasImage(image)) throw Error('Immagine di un arredo non valida.');
       return {x,y,width,angle,image,...(item.mirrorX===true?{mirrorX:true}:{}),...(item.mirrorY===true?{mirrorY:true}:{})};
@@ -143,6 +151,34 @@ const styles = String.raw`
     aspect-ratio:auto; padding:3px 6px; border:1px solid var(--divider-color,#aaa); border-radius:4px;
     background:var(--card-background-color,#fff); color:var(--primary-text-color,#202020);
     font:600 12px/1.2 system-ui,sans-serif; text-align:center}
+  button.object[data-shape=shutter] {
+    aspect-ratio:var(--shutter-ratio,.77); padding:0; overflow:hidden; border:1px solid #53697c;
+    background:linear-gradient(145deg,#8fb8c8a8,#3c6685a8);
+  }
+  .shutter-slats {
+    position:absolute; inset:0 0 auto; height:var(--shutter-closed,0%); overflow:hidden; pointer-events:none;
+    background:repeating-linear-gradient(#53697c 0 3px,#c0d0da 3px 4px); transition:height 220ms linear;
+  }
+  .shutter-slats::after {content:"";position:absolute;inset:auto 0 0;height:2px;background:#dce7ed}
+  button.object[data-moving] .shutter-slats {transition-duration:850ms}
+  button.object[data-shape=shutter][aria-disabled=true] .shutter-slats {visibility:hidden}
+  @media(prefers-reduced-motion:reduce) {.shutter-slats {transition:none}}
+  .map-focus {position:fixed;inset:0;width:100dvw;max-width:none;height:100dvh;max-height:none;
+    border:0;margin:0;padding:0;box-sizing:border-box;overflow:clip;
+    color:var(--primary-text-color,#202124);background:var(--card-background-color,#fff)}
+  .map-focus[open] {display:grid;grid-template-rows:auto minmax(0,1fr)}
+  .map-focus > header {justify-content:space-between;padding:8px max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left));padding-top:max(8px,env(safe-area-inset-top))}
+  .map-focus > header > div {display:flex;flex-wrap:wrap;gap:4px}
+  .map-focus button {min-height:44px}
+  .map-focus > .map-frame {display:grid;place-items:center;overflow:clip;box-sizing:border-box;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  :host([data-compact-map]) button[data-zoom-step] {display:none}
+  :host(:not([data-compact-map])) button[data-open-map] {display:none}
+  @media(orientation:landscape) {
+    .map-focus[open] {grid-template-rows:minmax(0,1fr)}
+    .map-focus header {position:absolute;inset:0 0 auto;z-index:5;pointer-events:none}
+    .map-focus header button {pointer-events:auto}
+    .map-focus > .map-frame {padding-top:max(8px,env(safe-area-inset-top))}
+  }
   .value {max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none}
 `;
 
@@ -165,6 +201,11 @@ class PortableMap extends HTMLElement {
   #toolbar;
   #panelButton;
   #zoom=1;
+  #focusMap;
+  #mapOpener;
+  #mapFocused=false;
+  #autoFocusDone=false;
+  #compact=matchMedia(compactMapQuery);
   #toolbarObserver = new ResizeObserver(()=>this.fitMap());
 
   static getConfigElement() { return document.createElement(editorTag); }
@@ -198,6 +239,8 @@ class PortableMap extends HTMLElement {
     this.toggleAttribute('data-panel',Boolean(node));
     if (this.#panelButton) this.#panelButton.hidden = Boolean(node) || !this.homeAssistant?.user?.is_admin;
     window.addEventListener('resize',this.fitMap);
+    window.visualViewport?.addEventListener('resize',this.fitMap);
+    this.#compact.addEventListener('change',this.fitMap);
     if (this.#toolbar) this.#toolbarObserver.observe(this.#toolbar);
     if (this.#workspace) this.#toolbarObserver.observe(this.#workspace.regions.top);
     this.fitMap();
@@ -205,12 +248,24 @@ class PortableMap extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener('resize',this.fitMap);
+    window.visualViewport?.removeEventListener('resize',this.fitMap);
+    this.#compact.removeEventListener('change',this.fitMap);
     this.#toolbarObserver.disconnect();
   }
 
   fitMap = () => {
     const frame = this.#mapFrame;
     if (!frame?.isConnected) return;
+    const compact=this.#compact.matches;
+    this.toggleAttribute('data-compact-map',compact);
+    if (!compact && this.#mapFocused) this.closeMap();
+    if (compact && this.hasAttribute('data-panel') && !this.#autoFocusDone) this.openMap();
+    if (this.#mapFocused) {
+      const {paddingTop,paddingBottom}=getComputedStyle(frame);
+      const frameHeight=frame.clientHeight-parseFloat(paddingTop)-parseFloat(paddingBottom);
+      frame.style.setProperty('--map-available-height',Math.max(1,frameHeight)+'px');
+      return;
+    }
     const viewportHeight = window.innerHeight;
     const top = Math.min(Math.max(0,frame.getBoundingClientRect().top),viewportHeight*(this.hasAttribute('data-panel') ? .70 : .42));
     const style = getComputedStyle(frame);
@@ -220,6 +275,64 @@ class PortableMap extends HTMLElement {
     this.#workspace?.body.style.setProperty('--workspace-side-height',available+'px');
   };
 
+  selectPlan(id) {
+    if (id===this.selected) return;
+    this.selected=id;
+    this.#zoom=1;
+    this.render();
+  }
+
+  openMap() {
+    if (!this.#focusMap?.isConnected || !this.#mapFrame) return;
+    this.#autoFocusDone=true;
+    this.#mapFocused=true;
+    this.#mapFrame.removeAttribute('data-zoomed');
+    this.#focusMap.append(this.#mapFrame);
+    if (!this.#focusMap.open) this.#focusMap.showModal();
+    this.fitMap();
+  }
+
+  closeMap() {
+    this.#mapFocused=false;
+    if (this.#focusMap?.open) this.#focusMap.close();
+    if (this.#mapFrame) {
+      this.#workspace.regions.center.prepend(this.#mapFrame);
+      this.#mapFrame.toggleAttribute('data-zoomed',this.#zoom>1);
+    }
+    this.#mapOpener?.focus({preventScroll:true});
+  }
+
+  createMapDialog() {
+    const dialog=document.createElement('dialog');
+    dialog.className='map-focus';
+    dialog.setAttribute('aria-label','Piantina a schermo intero');
+    const bar=document.createElement('header');
+    const tabs=document.createElement('div');
+    for (const plan of this.plans.length>1 ? this.plans : []) {
+      const tab=document.createElement('button');
+      tab.type='button';
+      tab.textContent=plan.name;
+      tab.setAttribute('aria-pressed',String(plan.id===this.selected));
+      tab.onclick=()=>this.selectPlan(plan.id);
+      tabs.append(tab);
+    }
+    const close=document.createElement('button');
+    close.type='button';
+    close.textContent='Riduci';
+    close.autofocus=true;
+    close.onclick=()=>{
+      this.closeMap();
+      this.fitMap();
+    };
+    dialog.addEventListener('cancel',event=>{
+      event.preventDefault();
+      close.click();
+    });
+    bar.append(tabs,close);
+    dialog.append(bar);
+    return dialog;
+  }
+
   render() {
     const plan = this.plans.find(value => value.id === this.selected);
     this.#nodes = [];
@@ -228,6 +341,7 @@ class PortableMap extends HTMLElement {
     const card = document.createElement('ha-card');
     this.#toolbarObserver.disconnect();
     this.#mapFrame = undefined;
+    this.#focusMap = undefined;
     this.#workspace = undefined;
     this.#root.replaceChildren(style,card);
     const header = document.createElement('header');
@@ -262,13 +376,14 @@ class PortableMap extends HTMLElement {
       button.type = 'button';
       button.textContent = candidate.name;
       button.setAttribute('aria-pressed',String(candidate===plan));
-      button.onclick = () => {this.selected=candidate.id;this.#zoom=1;this.render();};
+      button.onclick = () => this.selectPlan(candidate.id);
       header.append(button);
     }
     for (const [label,step,description] of [['−',-.25,'Riduci piantina'],['+',.25,'Ingrandisci piantina']]) {
       const zoom=document.createElement('button');
       zoom.type='button';
       zoom.textContent=label;
+      zoom.dataset.zoomStep='';
       zoom.setAttribute('aria-label',description);
       zoom.onclick=()=>{
         this.#zoom=Math.max(1,Math.min(3,this.#zoom+step));
@@ -277,7 +392,12 @@ class PortableMap extends HTMLElement {
       };
       header.append(zoom);
     }
-    header.append(edit,panel);
+    this.#mapOpener=document.createElement('button');
+    this.#mapOpener.type='button';
+    this.#mapOpener.dataset.openMap='';
+    this.#mapOpener.textContent='Piantina intera';
+    this.#mapOpener.onclick=()=>this.openMap();
+    header.append(this.#mapOpener,edit,panel);
     const frame = document.createElement('div');
     frame.className = 'map-frame';
     casaVivaBackgrounds.apply(card,plan.background);
@@ -289,7 +409,7 @@ class PortableMap extends HTMLElement {
     const updateRatio = () => {
       if (floor.naturalHeight) map.style.setProperty('--plan-ratio',floor.naturalWidth/floor.naturalHeight);
     };
-    floor.addEventListener('load',updateRatio,{once:true});
+    floor.addEventListener('load',()=>{updateRatio();this.fitMap();},{once:true});
     updateRatio();
     map.append(floor);
     for (const item of plan.items) {
@@ -303,7 +423,15 @@ class PortableMap extends HTMLElement {
       node.style.setProperty('--angle',item.angle + 'deg');
       if (item.mirrorX) node.style.setProperty('--mirror-x','-1');
       if (item.mirrorY) node.style.setProperty('--mirror-y','-1');
+      const shutter=item.kind==='entity' && item.shape==='shutter';
       if (item.image && item.shape !== 'label') node.append(artwork(item.image,interactive ? '' : item.name));
+      if (shutter) {
+        node.style.setProperty('--shutter-ratio',100/(item.shutterHeight ?? 130));
+        const slats=document.createElement('span');
+        slats.className='shutter-slats';
+        slats.setAttribute('aria-hidden','true');
+        node.append(slats);
+      }
       if (interactive) {
         node.type = 'button';
         node.dataset.shape = item.shape;
@@ -352,8 +480,10 @@ class PortableMap extends HTMLElement {
     frame.append(map);
     this.#workspace=new PortableWorkspace(this,plan,this.project.layout);
     this.#workspace.mount(frame,map);
-    card.append(header,this.#workspace.body);
+    this.#focusMap=this.createMapDialog();
+    card.append(header,this.#workspace.body,this.#focusMap);
     this.#mapFrame = frame;
+    if (this.#mapFocused && this.#compact.matches && this.isConnected) this.openMap();
     this.#toolbarObserver.observe(header);
     this.#toolbarObserver.observe(this.#workspace.regions.top);
     this.fitMap();
@@ -371,6 +501,14 @@ class PortableMap extends HTMLElement {
         const value = available ? this.homeAssistant?.formatEntityState?.(state) || fallback : 'Non disponibile';
         label.textContent = value;
         node.title = name+' · '+value;
+      } else if (item.shape==='shutter') {
+        const raw=state?.attributes?.current_position;
+        const position=available && Number.isFinite(raw) ? Math.min(100,Math.max(0,raw)) :
+          state?.state==='closed' ? 0 : state?.state==='open' ? 100 : null;
+        node.toggleAttribute('data-moving',['opening','closing'].includes(state?.state));
+        node.style.setProperty('--shutter-closed',position===null ? '0%' : (100-position)+'%');
+        const status={open:'Aperta',closed:'Chiusa',opening:'In apertura',closing:'In chiusura'}[state?.state];
+        node.title=name+(status?' · '+status:'')+(position===null?'':' · '+position+'%');
       } else node.title = name;
       node.setAttribute('aria-label',node.title);
       node.setAttribute('aria-disabled',String(!available));

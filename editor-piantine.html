@@ -60,6 +60,8 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 .sprite.entity[data-shape=circle]{border-radius:50%}
 .sprite.entity[data-shape=rectangle]{aspect-ratio:1.6}
 .sprite.entity:is([data-shape=circle],[data-shape=rectangle]) span{display:none}
+.sprite.entity[data-shape=shutter]{aspect-ratio:var(--shutter-ratio,.77);overflow:hidden;border:1px solid #53697c;background:linear-gradient(145deg,#8fb8c8a8,#3c6685a8)}
+.sprite.entity[data-shape=shutter] .shutter-preview{position:absolute;inset:0 0 42%;width:auto;height:auto;background:repeating-linear-gradient(#53697c 0 3px,#c0d0da 3px 4px);border-bottom:2px solid #dce7ed;pointer-events:none}
 .sprite.entity[data-shape=label]{width:max-content!important;max-width:9rem;aspect-ratio:auto}
 .sprite.entity[data-shape=label] span{display:block;width:auto;height:auto;max-width:100%;padding:5px 7px;
   border:1px solid #879983;border-radius:4px;font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
@@ -116,10 +118,12 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
           <label>Forma<select id="entity-shape">
             <option value="icon">Icona originale</option>
             <option value="label">Etichetta con valore</option>
+            <option value="shutter">Tapparella animata</option>
             <option value="circle">Area tonda invisibile</option>
             <option value="rectangle">Area rettangolare invisibile</option>
           </select></label>
-          <label>Tocco<select id="entity-action">
+          <label id="shutter-height-field" hidden>Altezza rispetto alla larghezza (%)<input type="number" id="shutter-height" min="10" max="500" step="1"></label>
+          <label id="entity-action-field">Tocco<select id="entity-action">
             <option value="auto">Automatico</option><option value="more-info">Apri dettagli</option><option value="toggle">Accendi o spegni</option>
           </select></label>
           <button id="choose-icon">Scegli immagine</button>
@@ -203,7 +207,8 @@ const newProject = () => ({type, version, plans:[]});
 const id = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const angle = value => value % 360 < 0 ? 360 + value % 360 : value % 360;
-const shapes = new Set(['icon','label','circle','rectangle']);
+const shapes = new Set(['icon','label','circle','rectangle','shutter']);
+const coverId = /^cover\.[a-z0-9_]+$/;
 const entityId = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const embedded = window.parent !== window;
 const svg = 'http://www.w3.org/2000/svg';
@@ -495,7 +500,9 @@ function validate(data) {
         })) &&
         validEntries(plan.items,item => (item.kind === 'entity' ?
           typeof item.entity === 'string' && (!item.entity || entityId.test(item.entity)) &&
-          shapes.has(item.shape) && (item.image == null || validImage(item.image)) : validImage(item.image)) &&
+          shapes.has(item.shape) && (item.image == null || validImage(item.image)) &&
+          (item.shape !== 'shutter' || ((!item.entity || coverId.test(item.entity)) &&
+            (item.shutterHeight == null || numberIn(item.shutterHeight,10,500)))) : validImage(item.image)) &&
           numberIn(item.x,0,100) && numberIn(item.y,0,100) &&
           numberIn(item.width,1,100) && numberIn(item.angle,0,360)))) {
     throw Error('Il file non è un progetto valido di Editor piantine.');
@@ -525,6 +532,7 @@ function position(node,item) {
   node.style.top = item.y+'%';
   node.style.width = item.width+'%';
   node.style.setProperty('--angle',item.angle+'deg');
+  if (item.shape === 'shutter') node.style.setProperty('--shutter-ratio',100/(item.shutterHeight ?? 130));
   node.style.setProperty('--mirror-x',item.mirrorX===true?'-1':'1');
   node.style.setProperty('--mirror-y',item.mirrorY===true?'-1':'1');
 }
@@ -550,6 +558,10 @@ function markSelection() {
   if (entity) {
     $('entity-id').value = item.entity;
     $('entity-shape').value = item.shape;
+    $('entity-shape').querySelector('[value=shutter]').disabled = Boolean(item.entity && !coverId.test(item.entity));
+    $('shutter-height-field').hidden = item.shape !== 'shutter';
+    $('shutter-height').value = item.shutterHeight ?? 130;
+    $('entity-action-field').hidden = item.shape === 'shutter';
     $('entity-action').value = ['toggle','more-info'].includes(item.tap)?item.tap:'auto';
     $('choose-icon').hidden = item.shape === 'label';
     $('clear-icon').hidden = item.shape === 'label' || !item.image;
@@ -679,11 +691,17 @@ function render() {
         artwork.alt = '';
         artwork.draggable = false;
         node.append(artwork);
-      } else {
+      } else if (item.shape !== 'shutter') {
         const placeholder = document.createElement('span');
         placeholder.textContent = item.entity.startsWith('light.') ? '☼' : '⏻';
         placeholder.setAttribute('aria-hidden','true');
         node.append(placeholder);
+      }
+      if (item.kind === 'entity' && item.shape === 'shutter') {
+        const slats=document.createElement('span');
+        slats.className='shutter-preview';
+        slats.setAttribute('aria-hidden','true');
+        node.append(slats);
       }
       position(node,item);
       stage.append(node);
@@ -751,6 +769,11 @@ $('entity-id').onchange = event => {
     event.target.value = item.entity;
     return;
   }
+  if (item.shape === 'shutter' && value && !coverId.test(value)) {
+    status('Per una tapparella animata usa un’entità cover.',true);
+    event.target.value = item.entity;
+    return;
+  }
   item.entity = value;
   render();
   changed();
@@ -758,6 +781,11 @@ $('entity-id').onchange = event => {
 $('entity-shape').onchange = event => {
   const item = selectedItem();
   if (item?.kind !== 'entity') return;
+  if (event.target.value === 'shutter' && item.entity && !coverId.test(item.entity)) {
+    status('Per una tapparella animata usa un’entità cover.',true);
+    event.target.value = item.shape;
+    return;
+  }
   item.shape = event.target.value;
   render();
   changed();
@@ -767,6 +795,15 @@ $('entity-action').onchange = event => {
   if (item?.kind!=='entity') return;
   if(event.target.value==='auto') delete item.tap;
   else item.tap=event.target.value;
+  changed();
+};
+$('shutter-height').onchange = event => {
+  const item=selectedItem();
+  const height=event.currentTarget.valueAsNumber;
+  if (item?.shape!=='shutter' || !Number.isFinite(height)) return;
+  item.shutterHeight=clamp(height,10,500);
+  event.currentTarget.value=item.shutterHeight;
+  position(stage.querySelector('.sprite[aria-pressed=true]'),item);
   changed();
 };
 $('choose-icon').onclick = () => $('icon-file').click();
