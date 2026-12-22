@@ -2,7 +2,7 @@ const cardTag = 'casa-viva-portabile';
 const editorTag = cardTag + '-editor';
 const imageData = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 const entityId = /^[a-z0-9_]+\.[a-z0-9_]+$/;
-const shapes = new Set(['icon','label','circle','rectangle','shutter']);
+const shapes = new Set(['icon','custom-icon','label','circle','rectangle','shutter']);
 const coverId = /^cover\.[a-z0-9_]+$/;
 const compactMapQuery = '(max-width:760px), (max-width:1100px) and (max-height:620px) and (orientation:landscape)';
 const hasImage = value => typeof value === 'string' && imageData.test(value);
@@ -59,7 +59,8 @@ function validate(project) {
           throw Error('Configurazione della tapparella non valida.');
         }
         const tap=['toggle','more-info'].includes(item.tap)?item.tap:undefined;
-        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape:item.shape,
+        const shape = item.shape==='icon' && image ? 'custom-icon' : item.shape;
+        return {x,y,width,angle,image:image || null,kind:'entity',entity:item.entity,shape,
           ...(item.shape==='shutter' && item.shutterHeight != null ? {shutterHeight:item.shutterHeight} : {}),
           ...(tap?{tap}:{})};
       }
@@ -144,9 +145,9 @@ const styles = String.raw`
   button.object[data-shape=circle] {clip-path:circle(50%)}
   button.object[data-shape=rectangle] {aspect-ratio:1.6}
   button.object:focus-visible {outline:0; box-shadow:inset 0 0 0 2px var(--primary-color,#1475aa)}
-  button.object[data-shape=icon] ha-icon {display:grid; place-items:center; width:100%; height:100%;
-    color:var(--primary-text-color,#202020); pointer-events:none}
-  button.object[data-shape=icon].on ha-icon {color:var(--state-light-active-color,#dc8a00)}
+  button.object[data-shape=icon] ha-state-icon {display:grid; place-items:center; width:100%; height:100%;
+    background:transparent; color:var(--primary-text-color,#202020); pointer-events:none}
+  button.object[data-shape=icon].on ha-state-icon {color:var(--state-light-active-color,#dc8a00)}
   button.object[data-shape=label] {width:max-content!important; max-width:9rem; min-height:24px;
     aspect-ratio:auto; padding:3px 6px; border:1px solid var(--divider-color,#aaa); border-radius:4px;
     background:var(--card-background-color,#fff); color:var(--primary-text-color,#202020);
@@ -424,7 +425,7 @@ class PortableMap extends HTMLElement {
       if (item.mirrorX) node.style.setProperty('--mirror-x','-1');
       if (item.mirrorY) node.style.setProperty('--mirror-y','-1');
       const shutter=item.kind==='entity' && item.shape==='shutter';
-      if (item.image && item.shape !== 'label') node.append(artwork(item.image,interactive ? '' : item.name));
+      if (item.image && item.shape !== 'label' && item.shape !== 'icon') node.append(artwork(item.image,interactive ? '' : item.name));
       if (shutter) {
         node.style.setProperty('--shutter-ratio',100/(item.shutterHeight ?? 130));
         const slats=document.createElement('span');
@@ -435,8 +436,11 @@ class PortableMap extends HTMLElement {
       if (interactive) {
         node.type = 'button';
         node.dataset.shape = item.shape;
-        const icon = item.shape === 'icon' && !item.image ? document.createElement('ha-icon') : null;
-        if (icon) node.append(icon);
+        const icon = item.shape === 'icon' ? document.createElement('ha-state-icon') : null;
+        if (icon) {
+          icon.setAttribute('aria-hidden','true');
+          node.append(icon);
+        }
         const label = item.shape === 'label' ? document.createElement('span') : null;
         if (label) {
           label.className = 'value';
@@ -520,8 +524,10 @@ class PortableMap extends HTMLElement {
         if (hasColor) node.style.setProperty('--led-color','rgb('+color.join(',')+')');
         else node.style.removeProperty('--led-color');
       }
-      if (icon) icon.icon = state?.attributes?.icon ||
-        (item.entity.startsWith('light.') ? 'mdi:lightbulb' : item.entity.startsWith('switch.') ? 'mdi:toggle-switch' : 'mdi:circle-outline');
+      if (icon) {
+        icon.stateObj = state;
+        icon.icon = this.homeAssistant?.entities?.[item.entity]?.icon || undefined;
+      }
     }
   }
 
@@ -672,6 +678,9 @@ class PortableConfig extends HTMLElement {
       this.send('casa-viva-load',{project:this.#config.project,inline:this.inline});
       this.sendEntities(true);
     }
+    if (event.data?.type === 'casa-viva-icon-request' && Array.isArray(event.data.entities)) {
+      void this.sendIcons(event.data.entities);
+    }
     if (event.data?.type === 'casa-viva-project') {
       try {
         const project = validate(event.data.project);
@@ -726,6 +735,35 @@ class PortableConfig extends HTMLElement {
 
   setBusy(busy) {
     this.send('casa-viva-busy',{busy});
+  }
+
+  async sendIcons(ids) {
+    const icons = await Promise.all(ids.filter(id => typeof id === 'string' && entityId.test(id))
+      .map(async id => {
+        const hass = this.homeAssistant;
+        const state = hass?.states?.[id];
+        if (!state) return [id,null];
+        const icon = document.createElement('ha-state-icon');
+        icon.hidden = true;
+        icon.stateObj = state;
+        icon.icon = hass.entities?.[id]?.icon || undefined;
+        this.shadowRoot.append(icon);
+        try {
+          for (let attempt=0; attempt<24; attempt++) {
+            const root = icon.shadowRoot;
+            const glyph = root?.querySelector('ha-svg-icon') ||
+              root?.querySelector('ha-icon')?.shadowRoot?.querySelector('ha-svg-icon');
+            if (glyph?.path) {
+              return [id,{viewBox:glyph.viewBox || '0 0 24 24',paths:[glyph.path,glyph.secondaryPath].filter(Boolean)}];
+            }
+            await new Promise(resolve => setTimeout(resolve,40));
+          }
+          return [id,null];
+        } finally {
+          icon.remove();
+        }
+      }));
+    this.send('casa-viva-icons',{icons});
   }
 
   sendEntities(force=false) {

@@ -55,6 +55,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 .sprite:active{cursor:grabbing}
 .sprite.entity{aspect-ratio:1;display:grid;place-items:center;min-height:0}
 .sprite.entity span{display:grid;place-items:center;font-size:clamp(13px,3vw,26px);color:#203c31;line-height:1;width:90%;height:90%}
+.sprite.entity[data-shape=icon] svg{width:min(100%,24px);height:auto;color:#203c31;fill:currentColor;pointer-events:none}
 .sprite.entity img{height:100%;object-fit:contain}
 .sprite.entity[data-shape=circle],.sprite.entity[data-shape=rectangle]{outline:2px dashed #bb672e;outline-offset:-2px;background:#ffe0a32e}
 .sprite.entity[data-shape=circle]{border-radius:50%}
@@ -117,6 +118,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
           <datalist id="ha-entities"></datalist>
           <label>Forma<select id="entity-shape">
             <option value="icon">Icona originale</option>
+            <option value="custom-icon">Immagine personalizzata</option>
             <option value="label">Etichetta con valore</option>
             <option value="shutter">Tapparella animata</option>
             <option value="circle">Area tonda invisibile</option>
@@ -207,7 +209,7 @@ const newProject = () => ({type, version, plans:[]});
 const id = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const angle = value => value % 360 < 0 ? 360 + value % 360 : value % 360;
-const shapes = new Set(['icon','label','circle','rectangle','shutter']);
+const shapes = new Set(['icon','custom-icon','label','circle','rectangle','shutter']);
 const coverId = /^cover\.[a-z0-9_]+$/;
 const entityId = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const embedded = window.parent !== window;
@@ -233,6 +235,33 @@ const activePlan = () => project.plans.find(plan => plan.id === planId);
 const selectedItem = () => activePlan()?.items.find(item => item.id === selectedId);
 const nameFrom = file => file.name.replace(/\.[^.]+$/, '').slice(0,80) || 'Senza nome';
 const catalog = globalThis.casaVivaFurniture || [];
+const entityIcons = new Map();
+const pendingIcons = new Set();
+
+function paintEntityIcons() {
+  const missing = new Set();
+  for (const node of stage.querySelectorAll('[data-original-entity]')) {
+    const entity = node.dataset.originalEntity;
+    const icon = entityIcons.get(entity);
+    if (!icon) {
+      if (entity && !pendingIcons.has(entity) && !entityIcons.has(entity)) missing.add(entity);
+      continue;
+    }
+    if (node.firstChild) continue;
+    const iconSvg = document.createElementNS(svg,'svg');
+    iconSvg.setAttribute('viewBox',icon.viewBox);
+    iconSvg.setAttribute('aria-hidden','true');
+    for (const path of icon.paths) {
+      const element = document.createElementNS(svg,'path');
+      element.setAttribute('d',path);
+      iconSvg.append(element);
+    }
+    node.append(iconSvg);
+  }
+  if (!missing.size) return;
+  for (const entity of missing) pendingIcons.add(entity);
+  window.parent.postMessage({type:'casa-viva-icon-request',entities:[...missing]},'*');
+}
 
 function showWorkspace(plan) {
   const {preset,modules}=casaVivaWorkspace.layout(project.layout);
@@ -507,6 +536,11 @@ function validate(data) {
           numberIn(item.width,1,100) && numberIn(item.angle,0,360)))) {
     throw Error('Il file non è un progetto valido di Editor piantine.');
   }
+  for (const plan of data.plans) {
+    for (const item of plan.items) {
+      if (item.kind==='entity' && item.shape==='icon' && item.image) item.shape='custom-icon';
+    }
+  }
   return data;
 }
 
@@ -558,6 +592,7 @@ function markSelection() {
   if (entity) {
     $('entity-id').value = item.entity;
     $('entity-shape').value = item.shape;
+    $('entity-shape').querySelector('[value=custom-icon]').disabled = !item.image;
     $('entity-shape').querySelector('[value=shutter]').disabled = Boolean(item.entity && !coverId.test(item.entity));
     $('shutter-height-field').hidden = item.shape !== 'shutter';
     $('shutter-height').value = item.shutterHeight ?? 130;
@@ -685,7 +720,9 @@ function render() {
         const label = document.createElement('span');
         label.textContent = item.name === 'Entità' ? item.entity || 'Valore' : item.name;
         node.append(label);
-      } else if (item.image) {
+      } else if (item.kind === 'entity' && item.shape === 'icon' && window.parent !== window) {
+        node.dataset.originalEntity = item.entity;
+      } else if (item.image && item.shape !== 'icon') {
         const artwork = document.createElement('img');
         artwork.src = item.image;
         artwork.alt = '';
@@ -712,6 +749,7 @@ function render() {
   markSelection();
   drawLeds();
   showRooms();
+  paintEntityIcons();
 }
 
 function numberControl(event,field) {
@@ -787,6 +825,7 @@ $('entity-shape').onchange = event => {
     return;
   }
   item.shape = event.target.value;
+  if (item.shape === 'icon') item.image = null;
   render();
   changed();
 };
@@ -811,6 +850,7 @@ $('clear-icon').onclick = () => {
   const item = selectedItem();
   if (item?.kind !== 'entity') return;
   item.image = null;
+  if (item.shape === 'custom-icon') item.shape = 'icon';
   render();
   changed();
 };
@@ -824,6 +864,7 @@ $('icon-file').onchange = async event => {
     const image = await prepareImage(file,240);
     if (!project.plans.includes(plan) || !plan.items.includes(item)) return;
     item.image = image;
+    if (item.shape === 'icon') item.shape = 'custom-icon';
     render();
     changed();
   } catch (error) {
@@ -1029,6 +1070,13 @@ if (embedded) {
     }
     if (event.data?.type === 'casa-viva-entities' && Array.isArray(event.data.entities)) {
       $('ha-entities').replaceChildren(...event.data.entities.map(([id,label]) => new Option(label,id)));
+    }
+    if (event.data?.type === 'casa-viva-icons' && Array.isArray(event.data.icons)) {
+      for (const [entity,icon] of event.data.icons) {
+        pendingIcons.delete(entity);
+        entityIcons.set(entity,icon);
+      }
+      paintEntityIcons();
     }
   });
   window.parent.postMessage({type:'casa-viva-ready'},'*');
