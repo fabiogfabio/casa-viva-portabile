@@ -2,12 +2,13 @@ class PortableWorkspace {
   constructor(card,plan,layout) {
     this.card=card;
     this.plan=plan;
-    this.layout=casaVivaWorkspace.layout(layout);
+    this.panel=casaVivaWorkspace.panelBlocks(plan.panel,layout);
     this.room='';
     this.theme='auto';
     this.controls=new Map();
     this.body=document.createElement('div');
     this.body.className='workspace';
+    if (plan.panel) this.body.style.setProperty('--right-panel-width',this.panel.width+'px');
     this.regions={};
     for (const zone of ['top','left','center','right','bottom']) {
       const area=document.createElement(zone==='left'||zone==='right'?'aside':'div');
@@ -21,18 +22,23 @@ class PortableWorkspace {
     this.frame=frame;
     this.map=map;
     this.regions.center.append(frame);
-    for (const {id,zone} of this.layout.modules) {
+    for (const block of this.panel.blocks) {
+      const {id,zone,type}=block;
       if (zone==='hidden') continue;
-      const section=document.createElement('section');
-      section.className='module '+id;
-      const title=document.createElement('h2');
-      title.textContent=casaVivaWorkspace.titles[id];
+      const section=document.createElement(this.plan.panel?'details':'section');
+      section.className='module '+type;
+      if (this.plan.panel) section.open=!block.collapsed;
+      const title=document.createElement(this.plan.panel?'summary':'h2');
+      title.textContent=block.title || casaVivaWorkspace.blockTitles[type];
       const content=document.createElement('div');
       content.className='module-content';
       section.append(title,content);
       this.regions[zone].append(section);
-      this.controls.set(id,{section,content});
+      this.controls.set(id,{section,content,block});
     }
+    this.manage=this.button('Configura pannello',()=>this.card.editPanel({kind:'panel'}));
+    this.manage.className='panel-manage';
+    this.regions.right.append(this.manage);
     this.update();
   }
 
@@ -60,9 +66,109 @@ class PortableWorkspace {
   }
 
   setRoom(id) {
+    const active=this.body.getRootNode().activeElement;
+    const control=[...this.controls.values()].find(({block,content})=>block.type==='rooms'&&content.contains(active));
     this.room=id;
     this.update();
-    this.controls.get('rooms')?.content.querySelector('[aria-pressed=true]')?.focus();
+    control?.content.querySelector('[aria-pressed=true]')?.focus();
+  }
+
+  locate(item) {
+    const node=this.map.querySelector('[data-object-id="'+CSS.escape(item.id)+'"]');
+    if (!node) return;
+    this.map.querySelector('[data-panel-selected]')?.removeAttribute('data-panel-selected');
+    node.setAttribute('data-panel-selected','');
+  }
+
+  entries(block,rows,items,states) {
+    const {type}=block;
+    const room=block.room==='selected'?this.room:block.room;
+    const scope=this.plan.rooms.find(entry=>entry.id===room);
+    const inScope=item=>!scope || casaVivaWorkspace.inside(scope,item.x??item.start?.[0],item.y??item.start?.[1]);
+    const roomRows=this.plan.rooms.map(item=>({key:'room:'+item.id,kind:'room',item,label:item.name}));
+    const mapRows=this.plan.items.map(item=>({key:'item:'+item.id,kind:'item',item,entity:item.entity,
+      label:item.name==='Entità'?states[item.entity]?.attributes?.friendly_name||item.entity||item.name:item.name}));
+    const entityRow=(entity,label)=>({key:'entity:'+entity,kind:'entity',item:items.find(item=>item.entity===entity),
+      entity,label:label||states[entity]?.attributes?.friendly_name||entity});
+    let entries;
+    if (type==='rooms') entries=roomRows;
+    else if (type==='furniture') entries=mapRows.filter(({item})=>!item.kind);
+    else if (type==='labels') entries=mapRows.filter(({item})=>item.kind==='text'||item.shape==='label');
+    else if (type==='custom') {
+      const pool=new Map([...roomRows,...mapRows].map(row=>[row.key,row]));
+      entries=(block.entries||[]).map(key=>pool.get(key) ||
+        (/^entity:[a-z0-9_]+\.[a-z0-9_]+$/.test(key) ? entityRow(key.slice(7)) : null)).filter(Boolean);
+    } else entries=rows[type].filter(([entity])=>entity).map(([entity,label])=>entityRow(entity,label));
+    if (type!=='custom' && block.entries) {
+      const available=new Map(entries.map(row=>[row.key,row]));
+      const entityList=['climate','devices','lights','energy','people'].includes(type);
+      entries=block.entries.map(key=>available.get(key) ||
+        (entityList && /^entity:[a-z0-9_]+\.[a-z0-9_]+$/.test(key) ? entityRow(key.slice(7)) : null)).filter(Boolean);
+    }
+    if (['furniture','labels','devices','lights','custom'].includes(type)) {
+      entries=entries.filter(row=>row.kind==='room'||!row.item||inScope(row.item));
+    }
+    if (block.order!=='plan') entries.sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true})*(block.order==='reverse'?-1:1));
+    return entries;
+  }
+
+  renderBlock(block,control,entries,states,admin) {
+    const {type}=block;
+    const {section,content}=control;
+    const add={rooms:'room',furniture:'furniture',labels:'label'};
+    section.hidden=!entries.length && !(admin && this.plan.panel && add[type]);
+    const signature=JSON.stringify([admin,this.room,this.theme,...entries.map(({key,label,entity})=>{
+      const state=states[entity];
+      return [key,label,state?.state,state?.attributes?.temperature,state?.attributes?.current_temperature,state?.attributes?.unit_of_measurement];
+    })]);
+    if (control.signature===signature) return;
+    control.signature=signature;
+    const nodes=[];
+    if (type==='rooms' && entries.length) {
+      const all=this.button('Tutte',()=>this.setRoom(''));
+      all.setAttribute('aria-pressed',String(!this.room));
+      nodes.push(all);
+    }
+    for (const entry of entries) {
+      const {kind,item,entity,label}=entry;
+      const state=states[entity];
+      const action=()=>{
+        if (kind==='room') this.setRoom(item.id);
+        else if (block.action==='locate' && item) this.locate(item);
+        else if (entity && (block.action==='details' || block.action==='default' && !['devices','lights'].includes(type) && kind==='entity')) this.card.moreInfo(entity);
+        else if (entity && (block.action==='toggle' || block.action==='default' && ['devices','lights'].includes(type))) this.card.activate(item||{entity});
+        else if (item) this.locate(item);
+        else if (entity) this.card.moreInfo(entity);
+      };
+      const button=entity&&block.showState ? this.entityButton(entity,label,state,action) : this.button(label,action);
+      if (state?.state==='on') button.classList.add('on');
+      if (kind==='room') button.setAttribute('aria-pressed',String(item.id===this.room));
+      if (type==='climate' && block.showState && entity?.startsWith('climate.') && Number.isFinite(state?.attributes?.temperature)) {
+        const row=document.createElement('div'); row.className='thermostat';
+        const change=offset=>this.card.temperature(entity,offset);
+        const lower=this.button('−',()=>change(-1)); lower.setAttribute('aria-label','Abbassa la temperatura');
+        const higher=this.button('+',()=>change(1)); higher.setAttribute('aria-label','Alza la temperatura');
+        const target=document.createElement('small'); target.textContent='Obiettivo '+state.attributes.temperature+'°';
+        row.append(button,lower,target,higher);
+        nodes.push(row);
+      } else if (admin && this.plan.panel && (kind==='room'||kind==='item')) {
+        const row=document.createElement('div');row.className='panel-entry';
+        const edit=this.button('Modifica',()=>this.card.editPanel({kind,id:item.id}));
+        edit.setAttribute('aria-label','Modifica '+label);
+        row.append(button,edit);
+        nodes.push(row);
+      } else nodes.push(button);
+    }
+    if (type==='lights' && entries.length) {
+      nodes.push(this.button({auto:'Luce automatica',day:'Giorno',night:'Notte'}[this.theme],()=>{
+        this.theme={auto:'day',day:'night',night:'auto'}[this.theme];this.update();content.lastElementChild?.focus();
+      }));
+    }
+    if (admin && this.plan.panel && add[type]) {
+      const labels={rooms:'Aggiungi stanza',furniture:'Aggiungi arredo',labels:'Aggiungi etichetta'};
+      nodes.push(this.button(labels[type],()=>this.card.editPanel({kind:add[type]})));
+    }
+    content.replaceChildren(...nodes);
   }
 
   update() {
@@ -108,47 +214,18 @@ class PortableWorkspace {
       climate:[[infer('temperature','temperature'),'Temperatura'],[infer('humidity','humidity'),'Umidità'],[infer('thermostat',null,'climate.'),'Termostato']],
       energy:[[linked.energy||infer('energy','power')||infer('energy','energy'),'Consumo']],
       people:(linked.people?.length?linked.people:items.map(item=>item.entity).filter(id=>id.startsWith('person.'))).map(id=>[id,states[id]?.attributes?.friendly_name||id.split('.')[1]]),
-      devices:items.filter(inRoom).map(item=>[item.entity,item.name==='Entità'?states[item.entity]?.attributes?.friendly_name||item.entity:item.name]),
-      lights:items.filter(item=>item.entity.startsWith('light.')&&inRoom(item)).map(item=>[item.entity,item.name==='Entità'?states[item.entity]?.attributes?.friendly_name||item.entity:item.name])
+      devices:items.map(item=>[item.entity,item.name==='Entità'?states[item.entity]?.attributes?.friendly_name||item.entity:item.name]),
+      lights:items.filter(item=>item.entity.startsWith('light.')).map(item=>[item.entity,item.name==='Entità'?states[item.entity]?.attributes?.friendly_name||item.entity:item.name])
     };
-    for (const [id,control] of this.controls) {
-      const {section,content}=control;
-      const entries=id==='rooms' ? this.plan.rooms : rows[id].filter(([entity])=>entity);
-      section.hidden=entries.length===0;
-      if (!entries.length) continue;
-      const signature=id==='rooms'?this.room:JSON.stringify(entries.map(([entity,label])=>[entity,label,states[entity]?.state,states[entity]?.attributes?.temperature,states[entity]?.attributes?.current_temperature,states[entity]?.attributes?.unit_of_measurement]).concat(id==='lights'?[[this.theme]]:[]));
-      if(control.signature===signature) continue;
-      control.signature=signature;
-      if (id==='rooms') {
-        content.replaceChildren(...[{id:'',name:'Tutte'},...entries].map(room=>{
-          const button=this.button(room.name,()=>this.setRoom(room.id));
-          button.setAttribute('aria-pressed',String(room.id===this.room));
-          return button;
-        }));
-        continue;
-      }
-      content.replaceChildren(...entries.map(([entity,label])=>{
-        const state=states[entity];
-        const button=this.entityButton(entity,label,state,()=>id==='devices'||id==='lights'?this.card.activate({entity}):this.card.moreInfo(entity));
-        if (state?.state==='on') button.classList.add('on');
-        if (id==='climate' && entity.startsWith('climate.') && Number.isFinite(state?.attributes?.temperature)) {
-          const row=document.createElement('div'); row.className='thermostat';
-          const change=offset=>this.card.temperature(entity,offset);
-          const lower=this.button('−',()=>change(-1)); lower.setAttribute('aria-label','Abbassa la temperatura');
-          const higher=this.button('+',()=>change(1)); higher.setAttribute('aria-label','Alza la temperatura');
-          const target=document.createElement('small'); target.textContent='Obiettivo '+state.attributes.temperature+'°';
-          row.append(button,lower,target,higher);
-          return row;
-        }
-        return button;
-      }));
-      if (id==='lights') {
-        const button=this.button({auto:'Luce automatica',day:'Giorno',night:'Notte'}[this.theme],()=>{
-          this.theme={auto:'day',day:'night',night:'auto'}[this.theme];this.update();this.controls.get('lights').content.lastElementChild?.focus();
-        });
-        content.append(button);
-      }
+    const admin=Boolean(this.card.homeAssistant?.user?.is_admin);
+    this.manage.hidden=!admin;
+    for (const control of this.controls.values()) {
+      const {block}=control;
+      this.renderBlock(block,control,this.entries(block,rows,items,states),states,admin);
     }
+    const destination=[...this.regions.right.children].some(child=>child!==this.manage&&!child.hidden)
+      ? this.regions.right : this.regions.top;
+    if (this.manage.parentElement!==destination) destination.append(this.manage);
     this.body.classList.toggle('has-left',[...this.regions.left.children].some(child=>!child.hidden));
     this.body.classList.toggle('has-right',[...this.regions.right.children].some(child=>!child.hidden));
   }

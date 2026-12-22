@@ -23,6 +23,13 @@ Premi **Crea pagina intera** sulla scheda con un account amministratore. Casa Vi
 
 Per mostrare temperatura, umidità o altri stati sulla mappa, seleziona un’entità nell’editor e scegli **Etichetta con valore**. Per duplicare un elemento grafico, selezionalo e premi **Clona arredo**. Con **Specchia in orizzontale** e **Specchia in verticale** puoi ribaltare un arredo mantenendo la rotazione e la posizione.
 
+### Pannello per piantina
+
+- Apri **Modifica pianta → Pannello della piantina → Personalizza pannello**. Aggiungi anche più blocchi dello stesso tipo, riordinali e scegli dove mostrarli. Puoi usare blocchi di stanze, arredi, etichette, dispositivi, luci, clima, energia e presenze oppure creare gruppi con elementi diversi.
+- Per ogni blocco puoi impostare il titolo, scegliere gli elementi, filtrarli per stanza, cambiarne l’ordine e decidere cosa succede al tocco. Puoi anche impostare la larghezza della colonna destra e scegliere quali blocchi si aprono già chiusi.
+- Da **Stanze** puoi aggiungere, rinominare, ridisegnare o eliminare una stanza. Da **Arredi ed etichette** puoi aggiungere o importare un arredo, creare un’etichetta di testo o collegata a un’entità e modificare o eliminare gli elementi. Nella plancia, se sei amministratore, i blocchi configurati offrono collegamenti diretti all’editor.
+- Il pannello si salva per la piantina corrente e si esporta insieme al progetto. Con **Usa layout della pagina** puoi tornare alla disposizione condivisa.
+
 ## Mappa su telefono
 
 Nelle viste **Pannello** la piantina si apre intera automaticamente su schermi piccoli. Si adatta al passaggio da verticale a orizzontale e resta visibile senza scorrere. **Riduci** torna ai pannelli; nelle altre viste puoi aprirla con **Piantina intera**. Per aprirla avviando Home Assistant, imposta come predefinita la dashboard che contiene la vista Pannello.

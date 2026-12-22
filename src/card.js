@@ -64,6 +64,7 @@ function validate(project) {
           ...(item.shape==='shutter' && item.shutterHeight != null ? {shutterHeight:item.shutterHeight} : {}),
           ...(tap?{tap}:{})};
       }
+      if (item.kind==='text') return {x,y,width,angle,kind:'text'};
       if (!hasImage(image)) throw Error('Immagine di un arredo non valida.');
       return {x,y,width,angle,image,...(item.mirrorX===true?{mirrorX:true}:{}),...(item.mirrorY===true?{mirrorY:true}:{}),
         ...(casaVivaFurnitureColor.valid(item.color)?{color:item.color}:{})};
@@ -79,8 +80,8 @@ const styles = String.raw`
   .workspace {display:grid;grid-template-columns:0 minmax(0,1fr) 0;grid-template-areas:"top top top" "left center right" "bottom bottom bottom";
     align-items:start;gap:12px;padding:0 clamp(8px,2vw,24px) 20px;box-sizing:border-box}
   .workspace.has-left {grid-template-columns:minmax(160px,24%) minmax(0,1fr) 0}
-  .workspace.has-right {grid-template-columns:0 minmax(0,1fr) minmax(160px,24%)}
-  .workspace.has-left.has-right {grid-template-columns:minmax(150px,21%) minmax(0,1fr) minmax(150px,21%)}
+  .workspace.has-right {grid-template-columns:0 minmax(0,1fr) minmax(160px,min(var(--right-panel-width,24%),45%))}
+  .workspace.has-left.has-right {grid-template-columns:minmax(150px,21%) minmax(0,1fr) minmax(150px,min(var(--right-panel-width,21%),42%))}
   .region {min-width:0;display:grid;gap:10px;align-content:start}
   .region.top {grid-area:top}.region.left {grid-area:left}.region.center {grid-area:center}
   .region.right {grid-area:right}.region.bottom {grid-area:bottom}
@@ -93,6 +94,11 @@ const styles = String.raw`
     border:1px solid var(--divider-color,#d7e0d9);border-radius:11px;min-width:0}
   .module[hidden] {display:none}
   .module h2 {font:600 14px/1.3 system-ui,sans-serif;margin:0 0 7px}
+  .module summary {font-weight:600;cursor:pointer}
+  .module[open] summary {margin-bottom:8px}
+  .panel-entry {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+  .panel-manage {padding:8px;border:1px solid var(--divider-color,#cdd6d0);border-radius:8px;
+    background:var(--card-background-color,#fff);color:inherit;cursor:pointer}
   .module-content {display:grid;gap:5px}
   .region:is(.top,.bottom) .module-content,.rooms .module-content {display:flex;flex-wrap:wrap}
   .module button {border:1px solid var(--divider-color,#cdd6d0);border-radius:7px;background:transparent;
@@ -140,6 +146,10 @@ const styles = String.raw`
   .object {position:absolute; transform:translate(-50%,-50%) rotate(var(--angle)); padding:0;
     border:0; background:none; color:inherit;z-index:2}
   .object img {transform:scale(var(--mirror-x,1),var(--mirror-y,1));filter:var(--furniture-color-filter,none)}
+  .object[data-panel-selected] {outline:2px solid var(--primary-color,#1475aa);outline-offset:3px;z-index:6}
+  .object.map-text {width:max-content!important;max-width:var(--label-max,12rem);padding:3px 6px;border-radius:4px;
+    background:var(--card-background-color,#fff);color:var(--primary-text-color,#202020);
+    overflow-wrap:anywhere;font:600 12px/1.2 system-ui,sans-serif;text-align:center}
   button.object {cursor:pointer; display:grid; place-items:center; aspect-ratio:1}
   button.object[aria-disabled=true] {cursor:default}
   button.object img {height:100%; object-fit:contain; pointer-events:none}
@@ -419,12 +429,18 @@ class PortableMap extends HTMLElement {
       if (item.kind === 'entity' && !interactive && !item.image) continue;
       const node = document.createElement(interactive ? 'button' : 'div');
       node.className = 'object';
+      node.dataset.objectId = item.id;
       node.style.left = item.x + '%';
       node.style.top = item.y + '%';
       node.style.width = item.width + '%';
       node.style.setProperty('--angle',item.angle + 'deg');
       if (item.mirrorX) node.style.setProperty('--mirror-x','-1');
       if (item.mirrorY) node.style.setProperty('--mirror-y','-1');
+      if (item.kind==='text') {
+        node.classList.add('map-text');
+        node.style.setProperty('--label-max',item.width+'%');
+        node.textContent=item.name;
+      }
       const shutter=item.kind==='entity' && item.shape==='shutter';
       if (item.image && item.shape !== 'label' && item.shape !== 'icon') {
         const image = artwork(item.image,interactive ? '' : item.name);
@@ -464,6 +480,7 @@ class PortableMap extends HTMLElement {
       layer.setAttribute('preserveAspectRatio','none');
       for (const strip of plan.strips) {
         const node = document.createElementNS(svg,'g');
+        node.dataset.objectId = strip.id;
         node.classList.add('led-strip');
         node.setAttribute('role','button');
         node.setAttribute('tabindex','0');
@@ -536,10 +553,15 @@ class PortableMap extends HTMLElement {
     }
   }
 
-  openEditor(card,header) {
+  editPanel(target) {
+    if (this.#toolbar?.parentElement) this.openEditor(this.#toolbar.parentElement,this.#toolbar,target);
+  }
+
+  openEditor(card,header,target) {
     if (!this.homeAssistant?.user?.is_admin || this.#editor) return;
     const editor = document.createElement(editorTag);
     editor.inline = true;
+    editor.target = {...target,planId:this.selected};
     editor.setConfig(this.config);
     editor.hass = this.homeAssistant;
     const cancel = document.createElement('button');
@@ -680,7 +702,7 @@ class PortableConfig extends HTMLElement {
     if (event.source !== this.#frame.contentWindow) return;
     if (event.data?.type === 'casa-viva-ready') {
       this.#ready = true;
-      this.send('casa-viva-load',{project:this.#config.project,inline:this.inline});
+      this.send('casa-viva-load',{project:this.#config.project,inline:this.inline,target:this.target});
       this.sendEntities(true);
     }
     if (event.data?.type === 'casa-viva-icon-request' && Array.isArray(event.data.entities)) {

@@ -19,6 +19,17 @@ header button.primary,.primary{background:#e8bc78;color:#242b24;border-color:#e8
 :focus-visible{outline:2px solid #aa5a27;outline-offset:3px}
 main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;padding:20px clamp(14px,4vw,48px);max-width:1700px;margin:auto}
 aside{display:grid;gap:12px;align-content:start}
+.editor-manager{min-width:0}
+.editor-manager details+details{margin-top:12px}
+.editor-list,.panel-choices{display:grid;gap:4px;max-height:230px;overflow:auto}
+.editor-list button{margin-top:3px}
+.panel-choices label{display:flex;align-items:center;gap:4px;margin-top:3px;overflow-wrap:anywhere}
+.panel-choices input[type=checkbox],#panel-block-options input[type=checkbox]{width:auto}
+#panel-block-options{min-width:0;margin-inline:0;border:1px solid var(--line);border-radius:8px}
+.editor-list [aria-pressed=true]{border-color:#aa5a27}
+.editor-actions{display:flex;flex-wrap:wrap;gap:5px}
+.room-rectangle[data-selected]{border-width:3px;background:#ffc96e55}
+@media(min-width:1050px){main{grid-template-columns:260px minmax(0,1fr) 280px}}
 section.controls{padding:14px;background:#fffdf7;border:1px solid var(--line);border-radius:10px}
 .controls button{margin-top:8px}
 .catalog{margin-top:9px}
@@ -63,8 +74,8 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 .sprite.entity:is([data-shape=circle],[data-shape=rectangle]) span{display:none}
 .sprite.entity[data-shape=shutter]{aspect-ratio:var(--shutter-ratio,.77);overflow:hidden;border:1px solid #53697c;background:linear-gradient(145deg,#8fb8c8a8,#3c6685a8)}
 .sprite.entity[data-shape=shutter] .shutter-preview{position:absolute;inset:0 0 42%;width:auto;height:auto;background:repeating-linear-gradient(#53697c 0 3px,#c0d0da 3px 4px);border-bottom:2px solid #dce7ed;pointer-events:none}
-.sprite.entity[data-shape=label]{width:max-content!important;max-width:9rem;aspect-ratio:auto}
-.sprite.entity[data-shape=label] span{display:block;width:auto;height:auto;max-width:100%;padding:5px 7px;
+.sprite[data-shape=label]{width:max-content!important;max-width:var(--label-max,9rem);aspect-ratio:auto}
+.sprite[data-shape=label] span{display:block;width:auto;height:auto;max-width:100%;padding:5px 7px;
   border:1px solid #879983;border-radius:4px;background:#fffaf0;font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 .sprite[aria-pressed=true]{outline:2px solid #b75c22;outline-offset:2px;z-index:1}
 .sprite img{display:block;width:100%;height:auto;pointer-events:none;user-select:none;filter:var(--furniture-color-filter,) drop-shadow(0 1px 1px #19281e60);transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
@@ -168,15 +179,6 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
         <label>Energia<input data-link="energy" list="ha-entities" placeholder="sensor.consumo"></label>
         <label>Presenze, separate da virgola<input data-link="people" placeholder="person.alex, person.marta"></label>
       </details>
-      <details id="workspace-rooms" hidden>
-        <summary>Stanze</summary>
-        <label>Nome stanza<input id="room-name" maxlength="80"></label>
-        <label>Forma<select id="room-shape"><option value="rectangle">Rettangolo</option><option value="polygon">Contorno libero</option></select></label>
-        <button id="room-add" type="button">Disegna stanza</button>
-        <button id="room-finish" type="button" hidden>Chiudi contorno</button>
-        <button id="room-cancel" type="button" hidden>Annulla disegno</button>
-        <div id="workspace-room-list"></div>
-      </details>
     </section>
     <section class="controls" id="led-editor" hidden>
       <h2>Strisce LED</h2>
@@ -197,6 +199,82 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
       <svg id="led-map" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
     </div>
   </section>
+  <aside class="editor-manager" id="editor-manager" aria-label="Pannello e contenuti" hidden>
+    <section class="controls">
+      <details id="panel-designer" open>
+        <summary>Pannello della piantina</summary>
+        <button id="panel-enable" type="button">Personalizza pannello</button>
+        <div id="panel-settings" hidden>
+          <label>Larghezza a destra (px)<input id="panel-width" type="number" min="180" max="460" step="10"></label>
+          <label>Blocchi<select id="panel-blocks"></select></label>
+          <div class="editor-actions">
+            <button type="button" id="panel-up" aria-label="Sposta blocco prima">↑</button>
+            <button type="button" id="panel-down" aria-label="Sposta blocco dopo">↓</button>
+            <button type="button" id="panel-remove">Rimuovi blocco</button>
+          </div>
+          <fieldset id="panel-block-options" hidden>
+            <legend>Impostazioni blocco</legend>
+            <label>Titolo<input id="panel-title" maxlength="80"></label>
+            <label>Posizione<select id="panel-zone"></select></label>
+            <label>Stanza<select id="panel-room"></select></label>
+            <label>Ordine elementi<select id="panel-order">
+              <option value="plan">Ordine di inserimento</option><option value="name">Nome A–Z</option><option value="reverse">Nome Z–A</option>
+            </select></label>
+            <label>Al tocco<select id="panel-action">
+              <option value="default">Azione predefinita</option><option value="locate">Mostra sulla mappa</option>
+              <option value="details">Apri dettagli entità</option><option value="toggle">Esegui azione entità</option>
+            </select></label>
+            <label><span><input id="panel-values" type="checkbox"> Mostra stato e valore</span></label>
+            <label><span><input id="panel-collapsed" type="checkbox"> Chiuso all’apertura</span></label>
+            <label>Contenuto<select id="panel-contents">
+              <option value="auto">Tutti gli elementi del tipo</option><option value="manual">Solo elementi scelti</option>
+            </select></label>
+            <div id="panel-pick" hidden>
+              <label>Cerca elementi<input id="panel-search" type="search"></label>
+              <div id="panel-extra-entity" hidden>
+                <label>ID entità<input id="panel-entity-id" list="ha-entities" placeholder="sensor.temperatura"></label>
+                <button id="panel-entity-add" type="button">Aggiungi ID entità</button>
+              </div>
+              <div id="panel-choices" class="panel-choices"></div>
+            </div>
+          </fieldset>
+          <label>Tipo di blocco<select id="panel-add-type"></select></label>
+          <div class="editor-actions">
+            <button type="button" id="panel-add">Aggiungi blocco</button>
+            <button type="button" id="panel-reset">Usa layout della pagina</button>
+          </div>
+        </div>
+      </details>
+      <details id="workspace-rooms">
+        <summary>Stanze</summary>
+        <button id="room-new" type="button">Nuova stanza</button>
+        <div id="workspace-room-list" class="editor-list"></div>
+        <label>Nome stanza<input id="room-name" maxlength="80"></label>
+        <label>Forma<select id="room-shape"><option value="rectangle">Rettangolo</option><option value="polygon">Contorno libero</option></select></label>
+        <div class="editor-actions">
+          <button id="room-add" type="button">Disegna stanza</button>
+          <button id="room-rename" type="button" hidden>Rinomina</button>
+          <button id="room-remove" type="button" hidden>Elimina stanza</button>
+          <button id="room-finish" type="button" hidden>Chiudi contorno</button>
+          <button id="room-cancel" type="button" hidden>Annulla disegno</button>
+        </div>
+      </details>
+      <details id="editor-items">
+        <summary>Arredi ed etichette</summary>
+        <div class="editor-actions">
+          <button id="manager-catalog" type="button">Aggiungi arredo</button>
+          <button id="manager-import" type="button">Importa arredo</button>
+          <button id="manager-label" type="button">Aggiungi etichetta</button>
+          <button id="manager-value" type="button">Aggiungi etichetta entità</button>
+        </div>
+        <label>Cerca nella piantina<input id="manager-search" type="search"></label>
+        <div id="manager-items" class="editor-list"></div>
+        <button id="manager-edit" type="button" hidden>Modifica selezione</button>
+        <button id="manager-remove" type="button" hidden>Elimina selezione</button>
+        <div id="manager-item-settings"></div>
+      </details>
+    </section>
+  </aside>
 </main>
 <script src="assets/furniture-catalog.js"></script>
 <script src="assets/background-textures.js"></script>
@@ -234,7 +312,8 @@ floor.addEventListener('load',()=>{
   if (floor.naturalHeight) stage.style.setProperty('--editor-plan-ratio',floor.naturalWidth/floor.naturalHeight);
 });
 let project = newProject();
-let planId, selectedId, drag, database, saveTimer, drawing, roomDrawing;
+let planId, selectedId, selectedRoomId, selectedBlockId, drag, database, saveTimer, drawing, roomDrawing;
+let availableEntities = [];
 
 const activePlan = () => project.plans.find(plan => plan.id === planId);
 const selectedItem = () => activePlan()?.items.find(item => item.id === selectedId);
@@ -242,6 +321,225 @@ const nameFrom = file => file.name.replace(/\.[^.]+$/, '').slice(0,80) || 'Senza
 const catalog = globalThis.casaVivaFurniture || [];
 const entityIcons = new Map();
 const pendingIcons = new Set();
+$('manager-item-settings').append($('item-controls'));
+
+function showManagerItems() {
+  const plan=activePlan(),query=$('manager-search').value.trim().toLowerCase();
+  const current=selectedItem();
+  $('manager-edit').hidden=!current;
+  $('manager-remove').hidden=!current;
+  $('manager-items').replaceChildren(...(plan?.items||[]).filter(item=>
+    (item.name+' '+(item.entity||'')).toLowerCase().includes(query)).map(item=>{
+    const button=editorButton(item.name,()=>{
+      selectedId=item.id;
+      markSelection();
+    });
+    button.setAttribute('aria-pressed',String(item.id===selectedId));
+    return button;
+  }));
+}
+
+$('manager-search').oninput=showManagerItems;
+$('manager-edit').onclick=()=>$('item-name').focus();
+$('manager-remove').onclick=()=>{
+  const item=selectedItem();
+  if (item && confirm('Eliminare '+item.name+' dalla piantina?')) $('remove-item').click();
+};
+$('manager-catalog').onclick=()=>{
+  const catalog=$('furniture-catalog');
+  catalog.open=true;
+  catalog.querySelector('summary').focus();
+};
+$('manager-import').onclick=()=>$('item-file').click();
+$('manager-label').onclick=()=>addLabel(false);
+$('manager-value').onclick=()=>addLabel(true);
+
+function addLabel(entity) {
+  const plan=activePlan();
+  if (!plan) return;
+  const item={id:id(),name:entity?'Entità':'Etichetta',x:50,y:50,width:20,angle:0,
+    ...(entity?{kind:'entity',shape:'label',entity:'',image:null}:{kind:'text'})};
+  plan.items.push(item);
+  selectedId=item.id;
+  $('editor-items').open=true;
+  render();changed();
+  $(entity?'entity-id':'item-name').focus();
+}
+const panelEntityTypes = new Set(['custom','climate','devices','lights','energy','people']);
+
+function editorButton(label,action) {
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=label;
+  button.onclick=action;
+  return button;
+}
+
+function panelChoices(plan,block) {
+  const {type}=block;
+  const options=[];
+  if (type==='rooms'||type==='custom') {
+    options.push(...(plan.rooms||[]).map(room=>['room:'+room.id,room.name]));
+  }
+  if (['custom','furniture','labels'].includes(type)) {
+    const items=plan.items.filter(item=>type==='custom'||(type==='furniture'?!item.kind:item.kind==='text'||item.shape==='label'));
+    options.push(...items.map(item=>['item:'+item.id,item.name]));
+  }
+  if (panelEntityTypes.has(type)) {
+    const entities=new Map(availableEntities);
+    for (const item of [...plan.items,...(plan.strips||[])]) {
+      if (item.entity && !entities.has(item.entity)) entities.set(item.entity,item.name||item.entity);
+    }
+    const domains={climate:/^(climate|sensor)\./,lights:/^light\./,energy:/^sensor\./,people:/^person\./};
+    options.push(...[...entities].filter(([entity])=>!domains[type]||domains[type].test(entity))
+      .map(([entity,name])=>['entity:'+entity,name]));
+  }
+  return new Map(options);
+}
+
+const activeBlock = () => activePlan()?.panel?.blocks.find(block=>block.id===selectedBlockId);
+
+function showPanelChoices() {
+  const block=activeBlock(), list=$('panel-choices');
+  if (!block?.entries) {list.replaceChildren();return;}
+  const options=panelChoices(activePlan(),block);
+  const query=$('panel-search').value.trim().toLowerCase();
+  const keys=[...new Set([...block.entries,...options.keys()])];
+  list.replaceChildren(...keys.filter(key=>(key+' '+(options.get(key)||'')).toLowerCase().includes(query)).map(key=>{
+    const row=document.createElement('div'), label=document.createElement('label');
+    const input=document.createElement('input');input.type='checkbox';
+    const index=block.entries.indexOf(key);
+    input.checked=index!==-1;
+    const name=options.get(key)||key.replace(/^[^:]+:/,'');
+    label.append(input,document.createTextNode(name));row.append(label);
+    input.onchange=()=>{
+      if (input.checked) block.entries.push(key);
+      else block.entries=block.entries.filter(value=>value!==key);
+      showPanelChoices();changed();
+    };
+    if (input.checked && block.order==='plan') {
+      for (const offset of [-1,1]) {
+        const move=editorButton(offset<0?'↑':'↓',()=>{
+          const other=index+offset;
+          [block.entries[index],block.entries[other]]=[block.entries[other],block.entries[index]];
+          showPanelChoices();changed();
+        });
+        move.setAttribute('aria-label',(offset<0?'Sposta prima ':'Sposta dopo ')+name);
+        move.disabled=!block.entries[index+offset];row.append(move);
+      }
+    }
+    return row;
+  }));
+}
+
+function showPanelEditor() {
+  const plan=activePlan();
+  $('editor-manager').hidden=!plan;
+  if (!plan) return;
+  const blocks=plan.panel?.blocks;
+  $('panel-enable').hidden=Boolean(blocks);
+  $('panel-settings').hidden=!blocks;
+  if (!blocks) return;
+  $('panel-width').value=plan.panel.width;
+  if (!blocks.some(block=>block.id===selectedBlockId)) selectedBlockId=blocks[0]?.id;
+  $('panel-blocks').replaceChildren(...blocks.map(block=>
+    new Option((block.title||casaVivaWorkspace.blockTitles[block.type])+' · '+casaVivaWorkspace.sides[block.zone],block.id)));
+  $('panel-blocks').value=selectedBlockId||'';
+  const block=activeBlock(),index=blocks.indexOf(block);
+  $('panel-block-options').hidden=!block;
+  $('panel-remove').disabled=!block;
+  $('panel-up').disabled=index<=0;
+  $('panel-down').disabled=index<0||index>=blocks.length-1;
+  if (!block) return;
+  $('panel-title').value=block.title;
+  $('panel-zone').value=block.zone;
+  $('panel-room').replaceChildren(new Option('Stanza selezionata sulla mappa','selected'),new Option('Tutte le stanze','all'),
+    ...(plan.rooms||[]).map(room=>new Option(room.name,room.id)));
+  $('panel-room').value=block.room;
+  if (!$('panel-room').value) $('panel-room').value='all';
+  $('panel-order').value=block.order;
+  $('panel-action').value=block.action;
+  $('panel-values').checked=block.showState;
+  $('panel-collapsed').checked=block.collapsed;
+  $('panel-contents').value=block.entries?'manual':'auto';
+  $('panel-contents').disabled=block.type==='custom';
+  $('panel-pick').hidden=!block.entries;
+  $('panel-extra-entity').hidden=!panelEntityTypes.has(block.type);
+  showPanelChoices();
+}
+
+$('panel-zone').replaceChildren(...Object.entries(casaVivaWorkspace.sides).map(([key,title])=>new Option(title,key)));
+$('panel-add-type').replaceChildren(...Object.entries(casaVivaWorkspace.blockTitles).map(([key,title])=>new Option(title,key)));
+$('panel-enable').onclick=()=>{
+  const plan=activePlan();
+  if (!plan) return;
+  plan.panel=casaVivaWorkspace.panelBlocks(null,project.layout);
+  showPanelEditor();changed();
+};
+$('panel-reset').onclick=()=>{
+  const plan=activePlan();
+  if (!plan || !confirm('Ripristinare la disposizione ereditata dal layout della pagina?')) return;
+  delete plan.panel;
+  showPanelEditor();changed();
+};
+$('panel-add').onclick=()=>{
+  const plan=activePlan();
+  if (!plan?.panel) return;
+  const type=$('panel-add-type').value;
+  const block=casaVivaWorkspace.panel({blocks:[{id:id(),type,...(type==='custom'?{entries:[]}:{})}]}).blocks[0];
+  plan.panel.blocks.push(block);selectedBlockId=block.id;
+  showPanelEditor();changed();
+};
+$('panel-blocks').onchange=event=>{
+  selectedBlockId=event.target.value;$('panel-search').value='';
+  showPanelEditor();
+};
+$('panel-remove').onclick=()=>{
+  const plan=activePlan(),block=activeBlock();
+  if (!block) return;
+  plan.panel.blocks=plan.panel.blocks.filter(value=>value!==block);
+  showPanelEditor();changed();
+};
+for (const [element,offset] of [['panel-up',-1],['panel-down',1]]) $(element).onclick=()=>{
+  const blocks=activePlan()?.panel?.blocks;
+  const index=blocks?.indexOf(activeBlock())??-1,other=index+offset;
+  if (index<0||!blocks[other]) return;
+  [blocks[index],blocks[other]]=[blocks[other],blocks[index]];
+  showPanelEditor();changed();
+};
+for (const [element,key] of [['panel-title','title'],['panel-zone','zone'],['panel-room','room'],
+  ['panel-order','order'],['panel-action','action'],['panel-values','showState'],['panel-collapsed','collapsed']]) {
+  $(element).onchange=event=>{
+    const block=activeBlock();
+    if (!block) return;
+    const input=event.currentTarget;
+    block[key]=input.type==='checkbox'?input.checked:input.value;
+    showPanelEditor();changed();
+  };
+}
+$('panel-width').onchange=event=>{
+  const plan=activePlan();
+  if (!plan?.panel) return;
+  const value=event.currentTarget.valueAsNumber;
+  if (Number.isFinite(value)) plan.panel.width=clamp(Math.round(value),180,460);
+  showPanelEditor();changed();
+};
+$('panel-contents').onchange=event=>{
+  const block=activeBlock();
+  if (!block) return;
+  if (event.currentTarget.value==='manual') block.entries=[];
+  else delete block.entries;
+  showPanelEditor();changed();
+};
+$('panel-search').oninput=showPanelChoices;
+$('panel-entity-add').onclick=()=>{
+  const block=activeBlock(),input=$('panel-entity-id');
+  const entity=input.value.trim();
+  if (!block?.entries || !entityId.test(entity)) {input.focus();return;}
+  const key='entity:'+entity;
+  if (!block.entries.includes(key)) block.entries.push(key);
+  input.value='';showPanelChoices();changed();
+};
 
 function paintEntityIcons() {
   const missing = new Set();
@@ -348,37 +646,71 @@ function showRooms() {
     stage.append(preview);
   }
   const rooms=casaVivaWorkspace.plan(plan).rooms;
+  const selected=rooms.find(room=>room.id===selectedRoomId);
+  $('room-rename').hidden=!selected;
+  $('room-remove').hidden=!selected;
+  $('room-add').textContent=selected?'Ridisegna stanza':'Disegna stanza';
   $('workspace-room-list').replaceChildren(...rooms.map(room=>{
     const outline=document.createElement('div');outline.className='room-rectangle';
+    outline.toggleAttribute('data-selected',room.id===selectedRoomId);
     const label=document.createElement('span');label.textContent=room.name;outline.append(label);
     casaVivaWorkspace.outline(outline,room);
     stage.append(outline);
-    const remove=document.createElement('button');remove.type='button';remove.textContent='Rimuovi '+room.name;
-    remove.onclick=()=>{plan.rooms=rooms.filter(value=>value.id!==room.id);showRooms();changed();};
-    return remove;
+    const button=editorButton(room.name,()=>selectRoom(room.id));
+    button.setAttribute('aria-pressed',String(room.id===selectedRoomId));
+    return button;
   }));
 }
 
+function selectRoom(roomId) {
+  const room=activePlan()?.rooms?.find(value=>value.id===roomId);
+  selectedRoomId=room?.id;
+  roomDrawing=null;
+  $('room-name').value=room?.name||'';
+  $('room-shape').value=room?.points?'polygon':'rectangle';
+  $('workspace-rooms').open=true;
+  showRooms();
+  $('room-name').focus();
+}
+
+$('room-new').onclick=()=>selectRoom();
+$('room-rename').onclick=()=>{
+  const room=activePlan()?.rooms?.find(value=>value.id===selectedRoomId);
+  const name=$('room-name').value.trim();
+  if (!room||!name) {$('room-name').focus();return;}
+  room.name=name;
+  showRooms();showPanelEditor();changed();
+};
+$('room-remove').onclick=()=>{
+  const plan=activePlan(),room=plan?.rooms?.find(value=>value.id===selectedRoomId);
+  if (!room || !confirm('Eliminare la stanza '+room.name+'?')) return;
+  plan.rooms=plan.rooms.filter(value=>value!==room);
+  selectRoom();showPanelEditor();changed();
+};
 $('room-add').onclick=()=>{
   const plan=activePlan(), name=$('room-name').value.trim();
   if (!plan || !name) {$('room-name').focus();return;}
   drawing=null;drawLeds();
-  roomDrawing={name,plan,points:$('room-shape').value==='polygon'?[]:null};
+  roomDrawing={name,plan,roomId:selectedRoomId,points:$('room-shape').value==='polygon'?[]:null};
   showRooms();
   status(roomDrawing.points?'Tocca i vertici della stanza, poi chiudi il contorno.':'Tocca due angoli opposti della stanza.');
 };
 $('room-cancel').onclick=()=>{roomDrawing=null;showRooms();};
 function finishRoom(points) {
-  const {plan,name}=roomDrawing;
+  const {plan,name,roomId}=roomDrawing;
   const xs=points.map(point=>point[0]),ys=points.map(point=>point[1]);
   const x=Math.min(...xs),y=Math.min(...ys),width=Math.max(...xs)-x,height=Math.max(...ys)-y;
   if(width<1 || height<1) {status('Scegli un’area più ampia.',true);return;}
-  plan.rooms=[...casaVivaWorkspace.plan(plan).rooms,{id:id(),name,x,y,width,height,...(roomDrawing.points?{points}:{})}];
+  const room={id:roomId||id(),name,x,y,width,height,...(roomDrawing.points?{points}:{})};
+  const rooms=casaVivaWorkspace.plan(plan).rooms;
+  plan.rooms=roomId&&rooms.some(value=>value.id===roomId)
+    ? rooms.map(value=>value.id===roomId?room:value)
+    : [...rooms,room];
   roomDrawing=null;
-  $('room-name').value='';
-  showRooms();
+  selectedRoomId=room.id;
+  showRooms();showPanelEditor();
   changed();
-  status('Stanza aggiunta.');
+  status(roomId?'Stanza aggiornata.':'Stanza aggiunta.');
 }
 $('room-finish').onclick=()=>{if (roomDrawing?.points?.length>=3) finishRoom(roomDrawing.points);};
 stage.addEventListener('click',event=>{
@@ -536,12 +868,15 @@ function validate(data) {
           typeof item.entity === 'string' && (!item.entity || entityId.test(item.entity)) &&
           shapes.has(item.shape) && (item.image == null || validImage(item.image)) &&
           (item.shape !== 'shutter' || ((!item.entity || coverId.test(item.entity)) &&
-            (item.shutterHeight == null || numberIn(item.shutterHeight,10,500)))) : validImage(item.image)) &&
+            (item.shutterHeight == null || numberIn(item.shutterHeight,10,500)))) : item.kind==='text' || validImage(item.image)) &&
           numberIn(item.x,0,100) && numberIn(item.y,0,100) &&
           numberIn(item.width,1,100) && numberIn(item.angle,0,360)))) {
     throw Error('Il file non è un progetto valido di Editor piantine.');
   }
   for (const plan of data.plans) {
+    const panel=casaVivaWorkspace.panel(plan.panel);
+    if (panel) plan.panel=panel;
+    else delete plan.panel;
     for (const item of plan.items) {
       if (item.kind==='entity' && item.shape==='icon' && item.image) item.shape='custom-icon';
       if (item.kind==='entity' || !casaVivaFurnitureColor.valid(item.color)) delete item.color;
@@ -573,6 +908,7 @@ function position(node,item) {
   node.style.width = item.width+'%';
   node.style.setProperty('--angle',item.angle+'deg');
   if (item.shape === 'shutter') node.style.setProperty('--shutter-ratio',100/(item.shutterHeight ?? 130));
+  if (item.kind==='text') node.style.setProperty('--label-max',item.width+'%');
   node.style.setProperty('--mirror-x',item.mirrorX===true?'-1':'1');
   node.style.setProperty('--mirror-y',item.mirrorY===true?'-1':'1');
 }
@@ -583,7 +919,9 @@ function markSelection() {
     node.setAttribute('aria-pressed',String(node.dataset.id === selectedId));
   }
   $('item-controls').hidden = !item;
+  showManagerItems();
   if (!item) return;
+  $('editor-items').open=true;
   $('item-name').value = item.name;
   $('item-width').value = item.width;
   $('item-angle').value = item.angle;
@@ -591,8 +929,8 @@ function markSelection() {
   const entity = item.kind === 'entity';
   $('entity-controls').hidden = !entity;
   $('clone-item').hidden = entity;
-  $('mirror-controls').hidden = entity;
-  $('furniture-color-controls').hidden = entity;
+  $('mirror-controls').hidden = entity || item.kind==='text';
+  $('furniture-color-controls').hidden = entity || item.kind==='text';
   $('furniture-color').value = item.color || '#bc7e4c';
   $('clear-furniture-color').hidden = !item.color;
   for (const button of $('mirror-controls').querySelectorAll('button')) {
@@ -725,7 +1063,12 @@ function render() {
         node.classList.add('entity');
         node.dataset.shape = item.shape;
       }
-      if (item.kind === 'entity' && item.shape === 'label') {
+      if (item.kind==='text') {
+        node.dataset.shape='label';
+        const label=document.createElement('span');
+        label.textContent=item.name;
+        node.append(label);
+      } else if (item.kind === 'entity' && item.shape === 'label') {
         const label = document.createElement('span');
         label.textContent = item.name === 'Entità' ? item.entity || 'Valore' : item.name;
         node.append(label);
@@ -760,6 +1103,7 @@ function render() {
   drawLeds();
   showRooms();
   paintEntityIcons();
+  showPanelEditor();
 }
 
 function numberControl(event,field) {
@@ -903,6 +1247,9 @@ $('plans').onchange = event => {
   drawing = null;
   planId = event.target.value;
   selectedId = null;
+  selectedRoomId = null;
+  selectedBlockId = null;
+  $('room-name').value='';
   render();
 };
 
@@ -960,7 +1307,8 @@ $('item-name').oninput = event => {
   item.name = event.target.value.trim() || 'Arredo';
   const node = stage.querySelector('.sprite[aria-pressed="true"]');
   node.setAttribute('aria-label',item.name);
-  if (item.shape === 'label') node.querySelector('span').textContent = item.name;
+  if (item.shape === 'label' || item.kind==='text') node.querySelector('span').textContent = item.name;
+  showManagerItems();
   changed();
 };
 
@@ -1067,6 +1415,9 @@ $('project-file').onchange = async event => {
     project = imported;
     planId = project.plans[0]?.id;
     selectedId = null;
+    selectedRoomId = null;
+    selectedBlockId = null;
+    $('room-name').value='';
     render();
     changed();
     status('Progetto aperto.');
@@ -1088,16 +1439,33 @@ if (embedded) {
       $('apply-project').textContent = event.data.inline ? 'Salva pianta' : 'Applica alla scheda';
       drawing = null;
       project = event.data.project ? validate(event.data.project) : newProject();
-      planId = project.plans[0]?.id;
+      const target=event.data.target;
+      planId = project.plans.find(plan=>plan.id===target?.planId)?.id || project.plans[0]?.id;
       selectedId = null;
+      selectedRoomId = null;
+      selectedBlockId = null;
       render();
+      if (target?.kind==='room') selectRoom(target.id);
+      if (target?.kind==='furniture') $('manager-catalog').click();
+      if (target?.kind==='label') addLabel(false);
+      if (target?.kind==='item') {
+        selectedId=target.id;
+        markSelection();
+        if (selectedItem()) $('item-name').focus();
+      }
+      if (target?.kind==='panel') {
+        $('panel-designer').open=true;
+        $('panel-designer').querySelector('summary').focus();
+      }
     }
     if (event.data?.type === 'casa-viva-busy') {
       $('apply-project').disabled = Boolean(event.data.busy) || !project.plans.length;
       $('apply-project').textContent = event.data.busy ? 'Salvataggio…' : 'Salva pianta';
     }
     if (event.data?.type === 'casa-viva-entities' && Array.isArray(event.data.entities)) {
+      availableEntities=event.data.entities;
       $('ha-entities').replaceChildren(...event.data.entities.map(([id,label]) => new Option(label,id)));
+      showPanelChoices();
     }
     if (event.data?.type === 'casa-viva-icons' && Array.isArray(event.data.icons)) {
       for (const [entity,icon] of event.data.icons) {

@@ -1,5 +1,6 @@
 const casaVivaWorkspace = (() => {
   const titles = {rooms:'Stanze',climate:'Clima',devices:'Dispositivi',lights:'Luci',energy:'Energia',people:'Presenze'};
+  const blockTitles = {...titles,furniture:'Arredi',labels:'Etichette',custom:'Gruppo personalizzato'};
   const sides = {right:'A destra',left:'A sinistra',top:'Sopra',bottom:'Sotto',hidden:'Nascondi'};
   const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
   const initial = Object.keys(titles);
@@ -37,6 +38,38 @@ const casaVivaWorkspace = (() => {
     return {preset,modules};
   }
 
+  function panel(value) {
+    if (!Array.isArray(value?.blocks)) return null;
+    const seen=new Set(),blocks=[];
+    for (const item of value.blocks) {
+      if (typeof item?.id!=='string' || !item.id || seen.has(item.id) || !Object.hasOwn(blockTitles,item.type)) continue;
+      seen.add(item.id);
+      const entries=Array.isArray(item.entries)
+        ? [...new Set(item.entries.filter(key=>typeof key==='string' && /^(room|item|entity):.+$/.test(key)))]
+        : null;
+      blocks.push({
+        id:item.id,type:item.type,zone:Object.hasOwn(sides,item.zone)?item.zone:'right',
+        title:typeof item.title==='string'?item.title.trim().slice(0,80):'',
+        room:typeof item.room==='string'?item.room:'selected',
+        order:['name','reverse'].includes(item.order)?item.order:'plan',
+        action:['locate','details','toggle'].includes(item.action)?item.action:'default',
+        showState:item.showState!==false,collapsed:item.collapsed===true,
+        ...(entries===null?{}:{entries})
+      });
+    }
+    const width=Number.isFinite(value.width)?Math.max(180,Math.min(460,Math.round(value.width))):300;
+    return {width,blocks};
+  }
+
+  function panelBlocks(value, legacy) {
+    return panel(value) || {
+      width:300,blocks:layout(legacy).modules.map(({id,zone})=>({
+        id,type:id,zone,title:'',room:'selected',order:'plan',action:'default',
+        showState:true,collapsed:false
+      }))
+    };
+  }
+
   function plan(value) {
     const entityLinks={};
     for (const id of ['temperature','humidity','thermostat','energy']) {
@@ -55,8 +88,9 @@ const casaVivaWorkspace = (() => {
         room.points.every(point=>Array.isArray(point)&&point.length===2&&point.every(n=>Number.isFinite(n)&&n>=0&&n<=100)) ? room.points : null;
       rooms.push({id:room.id,name:room.name.slice(0,80),x,y,width,height,...(points?{points}:{})});
     }
-    return {rooms,entityLinks};
+    const workspacePanel=panel(value?.panel);
+    return {rooms,entityLinks,...(workspacePanel?{panel:workspacePanel}:{})};
   }
 
-  return {titles,sides,layout,plan,inside,outline};
+  return {titles,blockTitles,sides,layout,panel,panelBlocks,plan,inside,outline};
 })();
