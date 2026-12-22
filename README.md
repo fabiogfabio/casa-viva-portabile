@@ -43,6 +43,8 @@ Le piantine e le immagini importate vengono memorizzate nella configurazione del
 
 In **Modifica pianta → Catalogo arredi** trovi 85 arredi tra tavoli, sedie, divani, letti, mobili contenitori e piante. I 25 arredi ispirati a modelli IKEA sono nelle rispettive categorie e iniziano con **IKEA**. Scegli un arredo per aggiungerlo al centro della pianta e poi trascinalo nella posizione desiderata. Per usare immagini tue, scegli **Importa arredi**.
 
+Nella categoria **Porte e finestre** trovi una finestra e tre tipi di porta. Posizionali sulla piantina, poi usa i controlli dell’elemento per regolarne dimensione e rotazione.
+
 [Guida per creare arredi con l’IA](https://github.com/fabiogfabio/casa-viva-portabile/blob/main/docs/arredi-con-ia.md)
 
 ## Editor offline
