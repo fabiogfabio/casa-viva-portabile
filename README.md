@@ -45,6 +45,8 @@ In **Modifica pianta → Catalogo arredi** trovi 85 arredi tra tavoli, sedie, di
 
 Nella categoria **Porte e finestre** trovi una finestra e tre tipi di porta. Posizionali sulla piantina, poi usa i controlli dell’elemento per regolarne dimensione e rotazione.
 
+Seleziona un arredo sulla piantina e usa **Colore arredo** per cambiarne la tinta. **Ripristina colore originale** rimuove la modifica. Il JSON esportato conserva la tinta insieme all’immagine originale.
+
 [Guida per creare arredi con l’IA](https://github.com/fabiogfabio/casa-viva-portabile/blob/main/docs/arredi-con-ia.md)
 
 ## Editor offline

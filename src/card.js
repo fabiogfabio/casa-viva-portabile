@@ -65,7 +65,8 @@ function validate(project) {
           ...(tap?{tap}:{})};
       }
       if (!hasImage(image)) throw Error('Immagine di un arredo non valida.');
-      return {x,y,width,angle,image,...(item.mirrorX===true?{mirrorX:true}:{}),...(item.mirrorY===true?{mirrorY:true}:{})};
+      return {x,y,width,angle,image,...(item.mirrorX===true?{mirrorX:true}:{}),...(item.mirrorY===true?{mirrorY:true}:{}),
+        ...(casaVivaFurnitureColor.valid(item.color)?{color:item.color}:{})};
     })};
   })};
 }
@@ -138,7 +139,7 @@ const styles = String.raw`
   img {display:block; width:100%; height:auto}
   .object {position:absolute; transform:translate(-50%,-50%) rotate(var(--angle)); padding:0;
     border:0; background:none; color:inherit;z-index:2}
-  .object img {transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
+  .object img {transform:scale(var(--mirror-x,1),var(--mirror-y,1));filter:var(--furniture-color-filter,none)}
   button.object {cursor:pointer; display:grid; place-items:center; aspect-ratio:1}
   button.object[aria-disabled=true] {cursor:default}
   button.object img {height:100%; object-fit:contain; pointer-events:none}
@@ -425,7 +426,11 @@ class PortableMap extends HTMLElement {
       if (item.mirrorX) node.style.setProperty('--mirror-x','-1');
       if (item.mirrorY) node.style.setProperty('--mirror-y','-1');
       const shutter=item.kind==='entity' && item.shape==='shutter';
-      if (item.image && item.shape !== 'label' && item.shape !== 'icon') node.append(artwork(item.image,interactive ? '' : item.name));
+      if (item.image && item.shape !== 'label' && item.shape !== 'icon') {
+        const image = artwork(item.image,interactive ? '' : item.name);
+        if (item.color) casaVivaFurnitureColor.apply(image,item.color);
+        node.append(image);
+      }
       if (shutter) {
         node.style.setProperty('--shutter-ratio',100/(item.shutterHeight ?? 130));
         const slats=document.createElement('span');

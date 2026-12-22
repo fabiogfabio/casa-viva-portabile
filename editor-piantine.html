@@ -67,7 +67,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 .sprite.entity[data-shape=label] span{display:block;width:auto;height:auto;max-width:100%;padding:5px 7px;
   border:1px solid #879983;border-radius:4px;background:#fffaf0;font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 .sprite[aria-pressed=true]{outline:2px solid #b75c22;outline-offset:2px;z-index:1}
-.sprite img{display:block;width:100%;height:auto;pointer-events:none;user-select:none;filter:drop-shadow(0 1px 1px #19281e60);transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
+.sprite img{display:block;width:100%;height:auto;pointer-events:none;user-select:none;filter:var(--furniture-color-filter,) drop-shadow(0 1px 1px #19281e60);transform:scale(var(--mirror-x,1),var(--mirror-y,1))}
 [hidden]{display:none!important}
 @media(min-width:721px){body[data-inline] #workspace{position:sticky;top:8px}}
 @media(max-width:720px){main{grid-template-columns:minmax(0,1fr);gap:12px}aside{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#status{grid-column:1/-1}#workspace{min-height:230px;padding:8px}body[data-inline] #workspace{grid-row:1}}
@@ -142,6 +142,10 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
           <button type="button" data-mirror="mirrorX" aria-pressed="false">Specchia in orizzontale</button>
           <button type="button" data-mirror="mirrorY" aria-pressed="false">Specchia in verticale</button>
         </div>
+        <div class="row" id="furniture-color-controls" hidden>
+          <label>Colore arredo<input id="furniture-color" type="color" value="#bc7e4c"></label>
+          <button type="button" id="clear-furniture-color" hidden>Ripristina colore originale</button>
+        </div>
         <button id="clone-item" hidden>Clona arredo</button>
         <button id="remove-item">Elimina arredo</button>
       </div>
@@ -198,6 +202,7 @@ body[data-inline] #stage{width:min(100%,1100px,calc(max(140px,100dvh - 5rem) * v
 <script src="assets/background-textures.js"></script>
 <script src="assets/plan-backgrounds.js"></script>
 <script src="assets/workspace-settings.js"></script>
+<script src="assets/furniture-color.js"></script>
 <script>
 'use strict';
 
@@ -539,6 +544,7 @@ function validate(data) {
   for (const plan of data.plans) {
     for (const item of plan.items) {
       if (item.kind==='entity' && item.shape==='icon' && item.image) item.shape='custom-icon';
+      if (item.kind==='entity' || !casaVivaFurnitureColor.valid(item.color)) delete item.color;
     }
   }
   return data;
@@ -586,6 +592,9 @@ function markSelection() {
   $('entity-controls').hidden = !entity;
   $('clone-item').hidden = entity;
   $('mirror-controls').hidden = entity;
+  $('furniture-color-controls').hidden = entity;
+  $('furniture-color').value = item.color || '#bc7e4c';
+  $('clear-furniture-color').hidden = !item.color;
   for (const button of $('mirror-controls').querySelectorAll('button')) {
     button.setAttribute('aria-pressed',String(item[button.dataset.mirror]===true));
   }
@@ -727,6 +736,7 @@ function render() {
         artwork.src = item.image;
         artwork.alt = '';
         artwork.draggable = false;
+        if (item.color) casaVivaFurnitureColor.apply(artwork,item.color);
         node.append(artwork);
       } else if (item.shape !== 'shutter') {
         const placeholder = document.createElement('span');
@@ -786,6 +796,24 @@ $('clone-item').onclick = () => {
   activePlan().items.push(copy);
   selectedId = copy.id;
   render();
+  changed();
+};
+$('furniture-color').oninput = event => {
+  const item = selectedItem();
+  if (!item || item.kind==='entity') return;
+  item.color = event.currentTarget.value;
+  const image = stage.querySelector('.sprite[aria-pressed=true] img');
+  casaVivaFurnitureColor.apply(image,item.color);
+  $('clear-furniture-color').hidden = false;
+  changed();
+};
+$('clear-furniture-color').onclick = () => {
+  const item = selectedItem();
+  if (!item || item.kind==='entity') return;
+  delete item.color;
+  const image = stage.querySelector('.sprite[aria-pressed=true] img');
+  casaVivaFurnitureColor.apply(image);
+  markSelection();
   changed();
 };
 $('add-entity').onclick = () => {

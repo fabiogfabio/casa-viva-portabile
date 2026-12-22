@@ -1,7 +1,7 @@
 import {readFile, writeFile} from 'node:fs/promises';
 
 const file = name => new URL(name,import.meta.url);
-const assets = ['assets/furniture-catalog.js','assets/background-textures.js','assets/plan-backgrounds.js','assets/workspace-settings.js'];
+const assets = ['assets/furniture-catalog.js','assets/background-textures.js','assets/plan-backgrounds.js','assets/workspace-settings.js','assets/furniture-color.js'];
 const [editor,workspace,card,...scripts] = await Promise.all(
   ['editor-piantine.html','src/workspace.js','src/card.js',...assets].map(name=>readFile(file(name),'utf8'))
 );
