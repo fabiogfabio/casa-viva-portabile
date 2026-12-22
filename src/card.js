@@ -144,8 +144,8 @@ const styles = String.raw`
   button.object[data-shape=circle] {clip-path:circle(50%)}
   button.object[data-shape=rectangle] {aspect-ratio:1.6}
   button.object:focus-visible {outline:0; box-shadow:inset 0 0 0 2px var(--primary-color,#1475aa)}
-  button.object[data-shape=icon] ha-icon {width:100%; height:100%; color:var(--primary-text-color,#202020);
-    border-radius:50%; background:var(--card-background-color,#fff); pointer-events:none}
+  button.object[data-shape=icon] ha-icon {display:grid; place-items:center; width:100%; height:100%;
+    color:var(--primary-text-color,#202020); pointer-events:none}
   button.object[data-shape=icon].on ha-icon {color:var(--state-light-active-color,#dc8a00)}
   button.object[data-shape=label] {width:max-content!important; max-width:9rem; min-height:24px;
     aspect-ratio:auto; padding:3px 6px; border:1px solid var(--divider-color,#aaa); border-radius:4px;
